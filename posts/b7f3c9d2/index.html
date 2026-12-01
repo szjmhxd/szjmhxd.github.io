@@ -1,0 +1,720 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="改代码 push 之后什么都不用管：GitHub Actions 一分钟构建 Docker 镜像推到 GHCR，watchtower 每 5 分钟检查一次自动拉新重启。全程镜像保持私有、 compose 不落任何秘密，外加三个实测踩坑（API 版本、挂载目录陷阱、compose 变量校验）的完整解法。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/b7f3c9d2/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="改代码 push 之后什么都不用管：GitHub Actions 一分钟构建 Docker 镜像推到 GHCR，watchtower 每 5 分钟检查一次自动拉新重启。全程镜像保持私有、 compose 不落任何秘密，外加三个实测踩坑（API 版本、挂载目录陷阱、compose 变量校验）的完整解法。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/b7f3c9d2/cover.svg">
+<meta property="article:published_time" content="2026-12-01T06:50:00.000Z">
+<meta property="article:modified_time" content="2026-12-01T06:51:26.439Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="1Panel">
+<meta property="article:tag" content="CI&#x2F;CD">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="GHCR">
+<meta property="article:tag" content="GitHub Actions">
+<meta property="article:tag" content="watchtower">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://szjmhxd.github.io/posts/b7f3c9d2/cover.svg"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署",
+  "url": "https://szjmhxd.github.io/posts/b7f3c9d2/",
+  "image": "https://szjmhxd.github.io/posts/b7f3c9d2/cover.svg",
+  "datePublished": "2026-12-01T06:50:00.000Z",
+  "dateModified": "2026-12-01T06:51:26.439Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/b7f3c9d2/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/posts/b7f3c9d2/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"></div></nav><div id="post-info"><h1 class="post-title">从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-01T06:50:00.000Z" title="发表于 2026-12-01 14:50:00">2026-12-01</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-01T06:51:26.439Z" title="更新于 2026-12-01 14:51:26">2026-12-01</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E6%8A%80%E6%9C%AF%E6%95%99%E7%A8%8B/">技术教程</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><blockquote>
+<p>效果先说：改代码 → <code>git push</code> → 约 1 分钟镜像构建完成 → 最多 5 分钟服务器自动拉新重启。中间不需要登服务器、不需要点任何按钮，镜像还保持私有。</p>
+</blockquote>
+<p>这套流水线我刚在自己的一台阿里云服务器（1Panel 面板）上完整跑通，本文按落地顺序记录：架构、每一步的真实配置、以及路上踩到的三个坑。</p>
+<h2 id="一、整体架构"><a href="#一、整体架构" class="headerlink" title="一、整体架构"></a>一、整体架构</h2><figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line">本地 git push</span><br><span class="line">    │</span><br><span class="line">    ▼</span><br><span class="line">GitHub Actions（buildx 构建 Docker 镜像，约 1 分钟）</span><br><span class="line">    │</span><br><span class="line">    ▼</span><br><span class="line">GHCR（ghcr.io，包可见性 Private，服务器凭 token 拉取）</span><br><span class="line">    │</span><br><span class="line">    ▼</span><br><span class="line">服务器上的 watchtower（每 5 分钟轮询一次）</span><br><span class="line">    │  发现新镜像 → 拉取 → 重启目标容器</span><br><span class="line">    ▼</span><br><span class="line">1Panel docker compose 编排的业务容器（带 healthcheck）</span><br></pre></td></tr></table></figure>
+
+<p>三个角色分工：</p>
+<ul>
+<li><strong>Actions</strong> 负责”构建”，只在 push 时触发；</li>
+<li><strong>GHCR</strong> 负责”存镜像”，默认是私有的；</li>
+<li><strong>watchtower</strong> 负责”部署”，常驻轮询，靠 label 精确圈定只管自己的目标容器。</li>
+</ul>
+<h2 id="二、GitHub-Actions：构建镜像推-GHCR"><a href="#二、GitHub-Actions：构建镜像推-GHCR" class="headerlink" title="二、GitHub Actions：构建镜像推 GHCR"></a>二、GitHub Actions：构建镜像推 GHCR</h2><p>仓库里放一个 <code>.github/workflows/build-and-push.yml</code>（以下是我线上在用的完整版，稍作删减注释）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">name:</span> <span class="string">build-and-push</span></span><br><span class="line"></span><br><span class="line"><span class="attr">on:</span></span><br><span class="line">  <span class="attr">push:</span></span><br><span class="line">    <span class="attr">branches:</span> [<span class="string">main</span>]</span><br><span class="line">    <span class="attr">tags:</span> [<span class="string">&#x27;v*&#x27;</span>]</span><br><span class="line">  <span class="attr">workflow_dispatch:</span></span><br><span class="line"></span><br><span class="line"><span class="attr">env:</span></span><br><span class="line">  <span class="attr">REGISTRY:</span> <span class="string">ghcr.io</span></span><br><span class="line">  <span class="attr">IMAGE_NAME:</span> <span class="string">$&#123;&#123;</span> <span class="string">github.repository</span> <span class="string">&#125;&#125;</span></span><br><span class="line"></span><br><span class="line"><span class="attr">jobs:</span></span><br><span class="line">  <span class="attr">build:</span></span><br><span class="line">    <span class="attr">runs-on:</span> <span class="string">ubuntu-latest</span></span><br><span class="line">    <span class="attr">permissions:</span></span><br><span class="line">      <span class="attr">contents:</span> <span class="string">read</span></span><br><span class="line">      <span class="attr">packages:</span> <span class="string">write</span>        <span class="comment"># 关键：推 GHCR 需要这个权限</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">steps:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="attr">uses:</span> <span class="string">actions/checkout@v4</span></span><br><span class="line"></span><br><span class="line">      <span class="comment"># 版本号 = 短 commit，注入镜像，页脚显示它</span></span><br><span class="line">      <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">计算版本号（短</span> <span class="string">commit）</span></span><br><span class="line">        <span class="attr">id:</span> <span class="string">ver</span></span><br><span class="line">        <span class="attr">run:</span> <span class="string">echo</span> <span class="string">&quot;short=$(git rev-parse --short HEAD)&quot;</span> <span class="string">&gt;&gt;</span> <span class="string">&quot;$GITHUB_OUTPUT&quot;</span></span><br><span class="line"></span><br><span class="line">      <span class="bullet">-</span> <span class="attr">uses:</span> <span class="string">docker/setup-buildx-action@v3</span></span><br><span class="line"></span><br><span class="line">      <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">登录</span> <span class="string">GHCR</span></span><br><span class="line">        <span class="attr">uses:</span> <span class="string">docker/login-action@v3</span></span><br><span class="line">        <span class="attr">with:</span></span><br><span class="line">          <span class="attr">registry:</span> <span class="string">$&#123;&#123;</span> <span class="string">env.REGISTRY</span> <span class="string">&#125;&#125;</span></span><br><span class="line">          <span class="attr">username:</span> <span class="string">$&#123;&#123;</span> <span class="string">github.actor</span> <span class="string">&#125;&#125;</span></span><br><span class="line">          <span class="attr">password:</span> <span class="string">$&#123;&#123;</span> <span class="string">secrets.GITHUB_TOKEN</span> <span class="string">&#125;&#125;</span>   <span class="comment"># 自动提供，不用手动配 secret</span></span><br><span class="line"></span><br><span class="line">      <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">生成镜像标签</span></span><br><span class="line">        <span class="attr">id:</span> <span class="string">meta</span></span><br><span class="line">        <span class="attr">uses:</span> <span class="string">docker/metadata-action@v5</span></span><br><span class="line">        <span class="attr">with:</span></span><br><span class="line">          <span class="attr">images:</span> <span class="string">$&#123;&#123;</span> <span class="string">env.REGISTRY</span> <span class="string">&#125;&#125;/$&#123;&#123;</span> <span class="string">env.IMAGE_NAME</span> <span class="string">&#125;&#125;</span></span><br><span class="line">          <span class="attr">tags:</span> <span class="string">|</span></span><br><span class="line"><span class="string">            type=ref,event=branch        # main</span></span><br><span class="line"><span class="string">            type=semver,pattern=&#123;&#123;version&#125;&#125;</span></span><br><span class="line"><span class="string">            type=sha,prefix=            # 裸短 sha，如 b518c05</span></span><br><span class="line"><span class="string">            type=raw,value=latest,enable=&#123;&#123;is_default_branch&#125;&#125;</span></span><br><span class="line"><span class="string"></span></span><br><span class="line">      <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">构建并推送</span></span><br><span class="line">        <span class="attr">uses:</span> <span class="string">docker/build-push-action@v6</span></span><br><span class="line">        <span class="attr">with:</span></span><br><span class="line">          <span class="attr">context:</span> <span class="string">./web-py</span></span><br><span class="line">          <span class="attr">file:</span> <span class="string">./web-py/Dockerfile</span></span><br><span class="line">          <span class="attr">push:</span> <span class="literal">true</span></span><br><span class="line">          <span class="attr">tags:</span> <span class="string">$&#123;&#123;</span> <span class="string">steps.meta.outputs.tags</span> <span class="string">&#125;&#125;</span></span><br><span class="line">          <span class="attr">build-args:</span> <span class="string">|</span></span><br><span class="line"><span class="string">            BUILD_VERSION=$&#123;&#123; steps.ver.outputs.short &#125;&#125;</span></span><br><span class="line"><span class="string"></span>          <span class="attr">cache-from:</span> <span class="string">type=gha</span>           <span class="comment"># Actions 缓存，二次构建快很多</span></span><br><span class="line">          <span class="attr">cache-to:</span> <span class="string">type=gha,mode=max</span></span><br></pre></td></tr></table></figure>
+
+<p>几个要点：</p>
+<ol>
+<li><strong><code>permissions.packages: write</code></strong> 必须有，否则 <code>GITHUB_TOKEN</code> 推不了镜像。仓库 Settings → Actions → General → Workflow permissions 选 “Read and write”。</li>
+<li><strong>一次构建出三个标签</strong>：<code>latest</code>（给 watchtower 用）、<code>main</code>（分支标签）、裸短 sha（回溯用，比如 <code>b518c05</code>）。</li>
+<li><strong>版本号注入</strong>：短 commit 通过 <code>build-args</code> 打进镜像，运行时 <code>/api/health</code> 和页脚都能看到它，部署对不对一验便知。</li>
+<li><strong>不用配任何 secret</strong>：推镜像用的是 Actions 内置的 <code>GITHUB_TOKEN</code>，有效期只在本次 workflow 里，零维护。</li>
+</ol>
+<h2 id="三、GHCR-私有包与拉取凭据"><a href="#三、GHCR-私有包与拉取凭据" class="headerlink" title="三、GHCR 私有包与拉取凭据"></a>三、GHCR 私有包与拉取凭据</h2><h3 id="坑的起点：包默认是私有的"><a href="#坑的起点：包默认是私有的" class="headerlink" title="坑的起点：包默认是私有的"></a>坑的起点：包默认是私有的</h3><p><code>GITHUB_TOKEN</code> 推上去的包<strong>默认 Private</strong>。服务器 <code>docker pull</code> 直接 401。两条路：</p>
+<table>
+<thead>
+<tr>
+<th>方案</th>
+<th>做法</th>
+<th>代价</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>改 Public</td>
+<td>包页面 → Package settings → Danger Zone → Change visibility → Public</td>
+<td>任何人可拉你的镜像</td>
+</tr>
+<tr>
+<td>保持 Private + 服务器登录</td>
+<td>生成 PAT，服务器 <code>docker login ghcr.io</code></td>
+<td>服务器存一份 token</td>
+</tr>
+</tbody></table>
+<p>我选了<strong>保持私有</strong>——镜像里是自己的项目，不想公开。下面是怎么把 token 的代价压到最小。</p>
+<h3 id="为什么-SSH-key-不行"><a href="#为什么-SSH-key-不行" class="headerlink" title="为什么 SSH key 不行"></a>为什么 SSH key 不行</h3><p>直觉上”把服务器的公钥放到 GitHub”就能认证，但 <strong>GHCR 拉镜像走 Docker Registry 协议，只认 Basic 认证（用户名 + token）</strong>，SSH 密钥只参与 git 推拉，完全不参与 registry。GitHub 没有给容器镜像提供 SSH 认证方式，这条路是死的。</p>
+<h3 id="token-怎么选：Classic-vs-Fine-grained"><a href="#token-怎么选：Classic-vs-Fine-grained" class="headerlink" title="token 怎么选：Classic vs Fine-grained"></a>token 怎么选：Classic vs Fine-grained</h3><p>两种 PAT 的限制正好互斥：</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>永不过期</th>
+<th>只对一个仓库生效</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><strong>Classic PAT</strong></td>
+<td>✅ 有 No expiration</td>
+<td>❌ 权限是账号级</td>
+</tr>
+<tr>
+<td><strong>Fine-grained PAT</strong></td>
+<td>❌ 最长 1 年</td>
+<td>✅ 可以精确到单个仓库</td>
+</tr>
+</tbody></table>
+<p>我的账号下 GHCR 就一个包，classic 的”账号级 <code>read:packages</code>“实际作用范围就等于这一个包，所以选了 <strong>Classic + No expiration + 只勾 <code>read:packages</code></strong>——一劳永逸，作用域没有实际放大。哪天账号下包多了，再换 fine-grained 一年一续。</p>
+<p>生成路径：Settings → Developer settings → Personal access tokens → <strong>Tokens (classic)</strong> → Generate new token (classic)：</p>
+<ul>
+<li>Expiration：<strong>No expiration</strong></li>
+<li>Scopes：<strong>只勾 <code>read:packages</code></strong>（repo、workflow 都不要）</li>
+</ul>
+<h3 id="服务器登录"><a href="#服务器登录" class="headerlink" title="服务器登录"></a>服务器登录</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">echo</span> <span class="string">&quot;ghp_你的token&quot;</span> | docker login ghcr.io -u 你的用户名 --password-stdin</span><br><span class="line"><span class="comment"># Login Succeeded</span></span><br><span class="line"><span class="comment"># 凭据落在 /root/.docker/config.json，之后 docker compose pull 直接可用</span></span><br></pre></td></tr></table></figure>
+
+<p>那句 <code>WARNING! Your credentials are stored unencrypted</code> 是提示凭据没加密存本地，单机自用可无视。</p>
+<h2 id="四、1Panel-编排：最终版-compose"><a href="#四、1Panel-编排：最终版-compose" class="headerlink" title="四、1Panel 编排：最终版 compose"></a>四、1Panel 编排：最终版 compose</h2><p>以下是我线上跑的最终版，<strong>所有变量已写死</strong>：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br><span class="line">30</span><br><span class="line">31</span><br><span class="line">32</span><br><span class="line">33</span><br><span class="line">34</span><br><span class="line">35</span><br><span class="line">36</span><br><span class="line">37</span><br><span class="line">38</span><br><span class="line">39</span><br><span class="line">40</span><br><span class="line">41</span><br><span class="line">42</span><br><span class="line">43</span><br><span class="line">44</span><br><span class="line">45</span><br><span class="line">46</span><br><span class="line">47</span><br><span class="line">48</span><br><span class="line">49</span><br><span class="line">50</span><br><span class="line">51</span><br><span class="line">52</span><br><span class="line">53</span><br><span class="line">54</span><br><span class="line">55</span><br><span class="line">56</span><br><span class="line">57</span><br><span class="line">58</span><br><span class="line">59</span><br><span class="line">60</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">networks:</span></span><br><span class="line">  <span class="attr">1panel-network:</span></span><br><span class="line">    <span class="attr">external:</span> <span class="literal">true</span></span><br><span class="line"></span><br><span class="line"><span class="attr">services:</span></span><br><span class="line">  <span class="attr">chelaile:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">ghcr.io/szjmhxd/chelaile-web-test:latest</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">bus</span></span><br><span class="line">    <span class="attr">restart:</span> <span class="string">unless-stopped</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">environment:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">TZ=Asia/Shanghai</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">HOST=0.0.0.0</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">PORT=8787</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">AMAP_JS_KEY=你的高德JSKey</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">AMAP_JS_SECURITY_CODE=你的高德安全密钥</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">AMAP_WEB_KEY=</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">labels:</span></span><br><span class="line">      <span class="attr">createdBy:</span> <span class="string">Apps</span></span><br><span class="line">      <span class="attr">com.centurylinklabs.watchtower.enable:</span> <span class="string">&quot;true&quot;</span>   <span class="comment"># watchtower 只认带这个 label 的容器</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">networks:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">1panel-network</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">ports:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;0.0.0.0:8787:8787/tcp&quot;</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">healthcheck:</span></span><br><span class="line">      <span class="attr">test:</span> [<span class="string">&quot;CMD&quot;</span>, <span class="string">&quot;curl&quot;</span>, <span class="string">&quot;-fsS&quot;</span>, <span class="string">&quot;http://127.0.0.1:8787/api/health&quot;</span>]</span><br><span class="line">      <span class="attr">interval:</span> <span class="string">30s</span></span><br><span class="line">      <span class="attr">timeout:</span> <span class="string">5s</span></span><br><span class="line">      <span class="attr">retries:</span> <span class="number">3</span></span><br><span class="line">      <span class="attr">start_period:</span> <span class="string">10s</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">logging:</span></span><br><span class="line">      <span class="attr">driver:</span> <span class="string">json-file</span></span><br><span class="line">      <span class="attr">options:</span></span><br><span class="line">        <span class="attr">max-size:</span> <span class="string">&quot;10m&quot;</span></span><br><span class="line">        <span class="attr">max-file:</span> <span class="string">&quot;3&quot;</span>        <span class="comment"># 日志轮转，防止 json 日志撑爆磁盘</span></span><br><span class="line"></span><br><span class="line">  <span class="attr">watchtower:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">containrrr/watchtower:latest</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">chelaile-watchtower</span></span><br><span class="line">    <span class="attr">restart:</span> <span class="string">unless-stopped</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">environment:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">TZ=Asia/Shanghai</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">DOCKER_API_VERSION=1.44</span>        <span class="comment"># ★ 坑一的解药，见下节</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">WATCHTOWER_CLEANUP=true</span>         <span class="comment"># 更新后清理旧镜像</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">WATCHTOWER_POLL_INTERVAL=300</span>    <span class="comment"># 5 分钟一轮</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">WATCHTOWER_LABEL_ENABLE=true</span>    <span class="comment"># 只处理带 label 的容器</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">WATCHTOWER_TIMEOUT=30s</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">volumes:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/var/run/docker.sock:/var/run/docker.sock</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/root/.docker/config.json:/root/.docker/config.json:ro</span>   <span class="comment"># ★ 坑二的解药</span></span><br><span class="line"></span><br><span class="line">    <span class="attr">networks:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">1panel-network</span></span><br></pre></td></tr></table></figure>
+
+<p>设计上的三个小心思：</p>
+<ol>
+<li><strong>watchtower 双重限定</strong>：<code>WATCHTOWER_LABEL_ENABLE=true</code> + 容器上的 <code>watchtower.enable</code> label，两个条件同时满足才动。你面板里其他服务（openresty、hexo、nps……）一概不碰。</li>
+<li><strong><code>restart: unless-stopped</code></strong> 而不是 <code>on-failure</code>——watchtower 主动重启容器时 <code>on-failure</code> 语义是错的，常驻服务就该 <code>unless-stopped</code>。</li>
+<li><strong>healthcheck</strong> 让 <code>docker ps</code> 直接显示 <code>(healthy)</code>，配合 <code>/api/health</code> 返回的短 commit 版本号，部署结果一眼可验。</li>
+</ol>
+<h3 id="坑三：docker-compose-config-校验失败"><a href="#坑三：docker-compose-config-校验失败" class="headerlink" title="坑三：docker compose config 校验失败"></a>坑三：<code>docker compose config</code> 校验失败</h3><p>1Panel 保存编排时会跑 <code>docker compose config</code> 做校验。如果 compose 里写着 <code>${CONTAINER_NAME}</code>、<code>${HOST_IP_0}</code> 这类变量，而同目录 <code>.env</code> 缺失或键不全，直接报错：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">services.chelaile.container_name &#x27;&#x27; does not match pattern ...</span><br></pre></td></tr></table></figure>
+
+<p><strong>解法：能写死就写死。</strong> 服务器上跑的编排不是给别人复用的模板，<code>${}</code> 占位符的灵活性换不来任何好处，只换来一类校验错误。写死之后这个问题永久消失。</p>
+<h2 id="五、watchtower-的两个坑（本文最值钱的部分）"><a href="#五、watchtower-的两个坑（本文最值钱的部分）" class="headerlink" title="五、watchtower 的两个坑（本文最值钱的部分）"></a>五、watchtower 的两个坑（本文最值钱的部分）</h2><h3 id="坑一：client-version-1-25-is-too-old"><a href="#坑一：client-version-1-25-is-too-old" class="headerlink" title="坑一：client version 1.25 is too old"></a>坑一：<code>client version 1.25 is too old</code></h3><p>watchtower 起来就崩溃循环，日志刷屏：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">level=error msg=&quot;Error response from daemon: client version 1.25 is too old.</span><br><span class="line">Minimum supported API version is 1.44, please upgrade your client...&quot;</span><br></pre></td></tr></table></figure>
+
+<p><strong>原因</strong>：新版 Docker daemon 提高了最低 API 版本（只接受 ≥1.44），而 watchtower 1.7.1 内置的 Docker 客户端默认按 API 1.25 说话，一开口就被拒。</p>
+<p><strong>解法</strong>：给 watchtower 加一个环境变量，强制它用 daemon 能接受的版本：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">environment:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="string">DOCKER_API_VERSION=1.44</span></span><br></pre></td></tr></table></figure>
+
+<p>注意这是”客户端请求的版本号”，不是 daemon 的版本——填 daemon 报错信息里说的最小值（1.44）最稳。</p>
+<h3 id="坑二：挂载路径不存在，Docker-偷偷建了个目录"><a href="#坑二：挂载路径不存在，Docker-偷偷建了个目录" class="headerlink" title="坑二：挂载路径不存在，Docker 偷偷建了个目录"></a>坑二：挂载路径不存在，Docker 偷偷建了个目录</h3><p>第一次把 <code>/home/用户/.docker/config.json</code> 挂进 watchtower，路径写错了。<strong>Docker 对不存在的挂载源不会报错，而是自动创建成目录</strong>，然后 watchtower 把目录当配置文件读，继续崩溃循环。</p>
+<p>排查方法一行就够：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">ls</span> -ld /root/.docker/config.json /home/xxx/.docker/config.json</span><br><span class="line"><span class="comment"># 正确：-rw------- 1 root root  115 ... config.json   （文件）</span></span><br><span class="line"><span class="comment"># 陷阱：drwxr-xr-x 2 root root 4096 ... config.json  （目录！说明路径错了）</span></span><br></pre></td></tr></table></figure>
+
+<p>看到 <code>drwxr-xr-x</code> 就知道踩坑了，把 compose 里的挂载源改成真实存在的文件路径即可。<strong>经验：挂载宿主机文件前先 <code>ls -ld</code> 确认它是文件。</strong></p>
+<h3 id="合并解法后的-watchtower-日志"><a href="#合并解法后的-watchtower-日志" class="headerlink" title="合并解法后的 watchtower 日志"></a>合并解法后的 watchtower 日志</h3><p>修完两个坑，日志变成人话：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">Watchtower 1.7.1</span><br><span class="line">Using no notifications</span><br><span class="line">Only checking containers using enable label</span><br><span class="line">Scheduling first run: 2026-12-01 14:40:37 +0800 CST</span><br></pre></td></tr></table></figure>
+
+<p><code>docker ps</code> 里状态是 <code>Up (healthy)</code> 而不是 <code>Restarting (1)</code>，即为成功。</p>
+<h2 id="六、日常更新流程"><a href="#六、日常更新流程" class="headerlink" title="六、日常更新流程"></a>六、日常更新流程</h2><p><strong>全自动路径</strong>（99% 的情况）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">git push → Actions 构建约 1 分钟 → watchtower 最多 5 分钟内拉新重启</span><br></pre></td></tr></table></figure>
+
+<p><strong>等不及时手动触发一轮</strong>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker <span class="built_in">exec</span> chelaile-watchtower /watchtower --run-once</span><br></pre></td></tr></table></figure>
+
+<p><strong>验证部署结果</strong>：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">curl -s http://127.0.0.1:8787/api/health</span><br><span class="line"><span class="comment"># &#123;&quot;ok&quot;: true, &quot;version&quot;: &quot;b518c05&quot;, ...&#125;   ← version 变了就是新版</span></span><br></pre></td></tr></table></figure>
+
+<p><code>version</code> 字段就是短 commit，push 之后它变没变、变得对不对，一个 curl 全清楚。</p>
+<h2 id="七、踩坑速查表"><a href="#七、踩坑速查表" class="headerlink" title="七、踩坑速查表"></a>七、踩坑速查表</h2><table>
+<thead>
+<tr>
+<th>症状</th>
+<th>根因</th>
+<th>解法</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>docker pull</code> 401</td>
+<td>GHCR 包默认 Private</td>
+<td>服务器 <code>docker login ghcr.io</code>（PAT 只勾 <code>read:packages</code>）</td>
+</tr>
+<tr>
+<td>watchtower 崩溃循环：<code>client version 1.25 is too old</code></td>
+<td>新 daemon 最低 API 1.44，watchtower 客户端太老</td>
+<td>加 <code>DOCKER_API_VERSION=1.44</code></td>
+</tr>
+<tr>
+<td>watchtower 崩溃循环：读配置失败</td>
+<td>挂载源路径不存在，Docker 建成了目录</td>
+<td><code>ls -ld</code> 确认是文件，改挂载路径</td>
+</tr>
+<tr>
+<td>1Panel 保存编排报 <code>does not match pattern</code></td>
+<td><code>${变量}</code> 在 <code>.env</code> 里缺失</td>
+<td>compose 里写死具体值</td>
+</tr>
+<tr>
+<td>想用 SSH key 拉镜像</td>
+<td>Registry 只认 token，不认 SSH</td>
+<td>生成 PAT，没有别的路</td>
+</tr>
+</tbody></table>
+<h2 id="结语"><a href="#结语" class="headerlink" title="结语"></a>结语</h2><p>整套东西拆开看没有一步是新技术：Actions 构建、registry 存镜像、轮询更新，都是家常便饭。真正花时间的是<strong>把三个”默认行为”对齐</strong>——包默认私有、daemon 默认提高 API、Docker 默认把不存在的挂载建成目录。这三个默认值每一个都会让你的流水线在某个环节无声地崩掉，而报错信息都不在现场。把它们记下来，下次同类流水线就是一路绿灯。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/b7f3c9d2/">https://szjmhxd.github.io/posts/b7f3c9d2/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Docker/">Docker</a><a class="post-meta__tags" href="/tags/1Panel/">1Panel</a><a class="post-meta__tags" href="/tags/GitHub-Actions/">GitHub Actions</a><a class="post-meta__tags" href="/tags/GHCR/">GHCR</a><a class="post-meta__tags" href="/tags/watchtower/">watchtower</a><a class="post-meta__tags" href="/tags/CI-CD/">CI/CD</a></div><div class="post-share"><div class="social-share" data-image="/posts/b7f3c9d2/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width" href="/posts/fa5857ce/" title="MediaShelf：把混乱的本地影视库整理成刮削器认得的结构"><img class="cover" src="/posts/fa5857ce/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">MediaShelf：把混乱的本地影视库整理成刮削器认得的结构</div></div><div class="info-2"><div class="info-item-1">下载的影视资源，文件名是发布组的命名习惯：长发公主.Tangled.2010.BluRay.1080p.x265.10bit.3Audio.MNHD-FRDS.mkv、01.flv、2026-07-25 第5期上.mkv。Jellyfin&#x2F;Emby 的刮削器按「片名 (年份)」去 TMDB 找条目，文件名对不上就识别不出，海报、简介、评分全是空的。手工改 50 个文件还能忍，改 2000 个就是另一回事。 MediaShelf 是一个开源的 Windows 桌面工具（Python + PySide6），把「扫描 → 联网识别 → 预览 → 执行」做成一条流水线：读 TMDB 元数据，按你定的命名模板改名、归目录、生成 nfo 和海报。电影、剧集、综艺三类都覆盖。本文是它的匹配引擎设计与 2000+ 文件整理的实测记录。 源码与下载：github.com&#x2F;szjmhxd&#x2F;media-shelf   目标结构：让刮削器一眼认出整理的终点是 Jellyfin&#x2F;Emby 惯例的目录布局：    类型 目录结构 示例    电影（无系列） 片名 (年...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/5cd620c1/" title="jypt-server-php 部署排障记录（Docker&#x2F;1Panel&#x2F;OpenResty）"><img class="cover" src="/posts/5cd620c1/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-21</div><div class="info-item-2">jypt-server-php 部署排障记录（Docker&#x2F;1Panel&#x2F;OpenResty）</div></div><div class="info-2"><div class="info-item-1"> 环境：1Panel 面板 + Docker「php8335」（1panel-php-fpm:8.3.35）+ OpenResty（1Panel-openresty-gw6h）站点目录（同一套代码，两处部署）：  bgpt_python/index/jypt_laravel_server_2.0（原始部署） bgpt_laravel/index/jypt_laravel_server_2.0（复制部署，8900 端口，⑧⑨⑩ 三轮排障都在这套）  Laravel 11.46 &#x2F; PHP 8.3.35 &#x2F; Composer 2.10.3。artisan&#x2F;openresty 命令都在 docker 容器里执行，宿主机（szjm-ubu22）无 php、无 /www/sites 目录。   一、结论速览（问题的完整链条）      阶段 报错 根因 解法 ✅    ① composer install 平台不兼容，缺扩展 PHP 容器缺 bcmath/gd/sockets/sodium 逐个补扩展（sodium 需重建镜像）   ② composer in...</div></div></div></a><a class="pagination-related" href="/posts/3607da41/" title="米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴"><img class="cover" src="/posts/3607da41/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-26</div><div class="info-item-2">米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴</div></div><div class="info-2"><div class="info-item-1">米家摄像头的本地录像导出之后是一堆碎片：按小时分目录，每分钟一个 mp4。想查某天下午发生了什么，只能对着文件名一个个点。本文介绍 Xiaomi Camera Viewer 怎么解决这个问题，以及为什么最终给出 Docker、飞牛 fnOS 应用、Windows exe 三种部署形态。 先给结论：碎片录像的问题不是画质，是缺少时间维度的组织。 把「解析文件名 → 建时间轴 → 按需转码」放进一个小服务，8702 个文件就回到一条可以拖动的时间线上。   一、碎片文件缺的是「时间」概念单个 mp4 文件没有错，错的是它们组织的方式。回放的需求是「几点几分发生了什么」，文件系统给的是「一堆文件名」：    回放需求 碎片文件现状    拖动到 14:32 直接看 文件名里带时间戳，但要人肉换算   连续看半小时 30 个文件挨个点开、关闭   知道哪段时间没录 不存在这个信息，翻目录靠运气   手机上翻 文件管理器逐个预览   样本库是一块 26 天、106 GB、8702 个片段的导出目录。按每分钟一个文件算，任何人肉翻找的方案都会在第一周放弃。 导出目录长这样： 123456xi...</div></div></div></a><a class="pagination-related" href="/posts/e421246e/" title="放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人"><img class="cover" src="/posts/e421246e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-02</div><div class="info-item-2">放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人</div></div><div class="info-2"><div class="info-item-1">一、为什么要换掉官方机器人起点是 QQ 官方机器人。用了几个月，三个问题绕不过去： 1. 能力按开发者类型分级。 个人认证开发者有一大批接口直接不给，界面上只留一句话：   2. 好友私聊不可用，群聊也受限。 官方机器人的定位是”频道&#x2F;群内的服务号”，不是”一个能跟你私聊的号”。想把它当普通好友来用，做不到。 3. 卡片消息在 TIM 上直接失效。 这条最影响体验 —— 机器人返回的卡片类消息，手机 QQ 上还能看，TIM 桌面端就变成一串占位：   一句话：官方机器人是给企业做服务入口的产品，不是给个人做”AI 群友”的工具。目标不一致，越用越别扭。 二、为什么是 SnowLuma，而不是 NapCat自建路线的主流方案是 NapCat 这类协议端。问题是我之前用 NapCat 吃过封号，账号是有成本的，不敢再赌一次。 SnowLuma 的路子和 NapCat 不同：它不是重新实现 QQ 协议，而是在容器里跑一个真实的 QQ 客户端，再用 ptrace 把 hook 注入进去。对腾讯侧来说，这就是一个正常的客户端在跑。 社区反馈普遍是”比 NapCat 稳”，我实际用...</div></div></div></a><a class="pagination-related" href="/posts/a4aa3bb4/" title="使用Docker部署RustDesk服务器"><img class="cover" src="/posts/a4aa3bb4/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2025-12-23</div><div class="info-item-2">使用Docker部署RustDesk服务器</div></div><div class="info-2"><div class="info-item-1">RustDesk是一款开源远程桌面软件，本文将详细介绍如何使用Docker部署RustDesk服务器及其API服务。 一、准备工作1. 环境要求 Docker 和 Docker Compose 服务器一台 域名或公网IP地址  2. 相关资源 RustDesk API项目：lejianwen&#x2F;rustdesk-api (官方免费版不支持web api，无法登录和管理) 官方文档：Use Docker With Rustdesk-Server-S6  二、部署步骤1. 创建Docker Compose文件提供了直接自定义key的方法，还需要修改一些配置。我选择直接替换key文件的方式： 1234567891011121314151617181920212223242526272829303132333435363738394041networks:  rustdesk-net:    external: falseservices:  rustdesk-server:    container_name: rustdesk-server    ports:      - ...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">个人博客 · 技术笔记</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">20</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">59</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">12</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E6%95%B4%E4%BD%93%E6%9E%B6%E6%9E%84"><span class="toc-number">1.</span> <span class="toc-text">一、整体架构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81GitHub-Actions%EF%BC%9A%E6%9E%84%E5%BB%BA%E9%95%9C%E5%83%8F%E6%8E%A8-GHCR"><span class="toc-number">2.</span> <span class="toc-text">二、GitHub Actions：构建镜像推 GHCR</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81GHCR-%E7%A7%81%E6%9C%89%E5%8C%85%E4%B8%8E%E6%8B%89%E5%8F%96%E5%87%AD%E6%8D%AE"><span class="toc-number">3.</span> <span class="toc-text">三、GHCR 私有包与拉取凭据</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E7%9A%84%E8%B5%B7%E7%82%B9%EF%BC%9A%E5%8C%85%E9%BB%98%E8%AE%A4%E6%98%AF%E7%A7%81%E6%9C%89%E7%9A%84"><span class="toc-number">3.1.</span> <span class="toc-text">坑的起点：包默认是私有的</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88-SSH-key-%E4%B8%8D%E8%A1%8C"><span class="toc-number">3.2.</span> <span class="toc-text">为什么 SSH key 不行</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#token-%E6%80%8E%E4%B9%88%E9%80%89%EF%BC%9AClassic-vs-Fine-grained"><span class="toc-number">3.3.</span> <span class="toc-text">token 怎么选：Classic vs Fine-grained</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%8D%E5%8A%A1%E5%99%A8%E7%99%BB%E5%BD%95"><span class="toc-number">3.4.</span> <span class="toc-text">服务器登录</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%811Panel-%E7%BC%96%E6%8E%92%EF%BC%9A%E6%9C%80%E7%BB%88%E7%89%88-compose"><span class="toc-number">4.</span> <span class="toc-text">四、1Panel 编排：最终版 compose</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E4%B8%89%EF%BC%9Adocker-compose-config-%E6%A0%A1%E9%AA%8C%E5%A4%B1%E8%B4%A5"><span class="toc-number">4.1.</span> <span class="toc-text">坑三：docker compose config 校验失败</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81watchtower-%E7%9A%84%E4%B8%A4%E4%B8%AA%E5%9D%91%EF%BC%88%E6%9C%AC%E6%96%87%E6%9C%80%E5%80%BC%E9%92%B1%E7%9A%84%E9%83%A8%E5%88%86%EF%BC%89"><span class="toc-number">5.</span> <span class="toc-text">五、watchtower 的两个坑（本文最值钱的部分）</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E4%B8%80%EF%BC%9Aclient-version-1-25-is-too-old"><span class="toc-number">5.1.</span> <span class="toc-text">坑一：client version 1.25 is too old</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91%E4%BA%8C%EF%BC%9A%E6%8C%82%E8%BD%BD%E8%B7%AF%E5%BE%84%E4%B8%8D%E5%AD%98%E5%9C%A8%EF%BC%8CDocker-%E5%81%B7%E5%81%B7%E5%BB%BA%E4%BA%86%E4%B8%AA%E7%9B%AE%E5%BD%95"><span class="toc-number">5.2.</span> <span class="toc-text">坑二：挂载路径不存在，Docker 偷偷建了个目录</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%88%E5%B9%B6%E8%A7%A3%E6%B3%95%E5%90%8E%E7%9A%84-watchtower-%E6%97%A5%E5%BF%97"><span class="toc-number">5.3.</span> <span class="toc-text">合并解法后的 watchtower 日志</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E6%97%A5%E5%B8%B8%E6%9B%B4%E6%96%B0%E6%B5%81%E7%A8%8B"><span class="toc-number">6.</span> <span class="toc-text">六、日常更新流程</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E8%B8%A9%E5%9D%91%E9%80%9F%E6%9F%A5%E8%A1%A8"><span class="toc-number">7.</span> <span class="toc-text">七、踩坑速查表</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%93%E8%AF%AD"><span class="toc-number">8.</span> <span class="toc-text">结语</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/b7f3c9d2/" title="从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署"><img src="/posts/b7f3c9d2/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署"/></a><div class="content"><a class="title" href="/posts/b7f3c9d2/" title="从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署">从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署</a><time datetime="2026-12-01T06:50:00.000Z" title="发表于 2026-12-01 14:50:00">2026-12-01</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/fa5857ce/" title="MediaShelf：把混乱的本地影视库整理成刮削器认得的结构"><img src="/posts/fa5857ce/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="MediaShelf：把混乱的本地影视库整理成刮削器认得的结构"/></a><div class="content"><a class="title" href="/posts/fa5857ce/" title="MediaShelf：把混乱的本地影视库整理成刮削器认得的结构">MediaShelf：把混乱的本地影视库整理成刮削器认得的结构</a><time datetime="2026-11-26T16:25:00.000Z" title="发表于 2026-11-27 00:25:00">2026-11-27</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/3607da41/" title="米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴"><img src="/posts/3607da41/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴"/></a><div class="content"><a class="title" href="/posts/3607da41/" title="米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴">米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴</a><time datetime="2026-11-26T15:08:00.000Z" title="发表于 2026-11-26 23:08:00">2026-11-26</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/9d3e71a8/" title="中文数字四位一断：做个浮窗，复制数字就显示万进分组与金额大写"><img src="/posts/9d3e71a8/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="中文数字四位一断：做个浮窗，复制数字就显示万进分组与金额大写"/></a><div class="content"><a class="title" href="/posts/9d3e71a8/" title="中文数字四位一断：做个浮窗，复制数字就显示万进分组与金额大写">中文数字四位一断：做个浮窗，复制数字就显示万进分组与金额大写</a><time datetime="2026-11-26T07:50:00.000Z" title="发表于 2026-11-26 15:50:00">2026-11-26</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/92626211/" title="用 Tailscale 组网：异地访问 NAS，从 375 KB/s 到 4.9 MB/s"><img src="/posts/92626211/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="用 Tailscale 组网：异地访问 NAS，从 375 KB/s 到 4.9 MB/s"/></a><div class="content"><a class="title" href="/posts/92626211/" title="用 Tailscale 组网：异地访问 NAS，从 375 KB/s 到 4.9 MB/s">用 Tailscale 组网：异地访问 NAS，从 375 KB/s 到 4.9 MB/s</a><time datetime="2026-11-23T09:40:00.000Z" title="发表于 2026-11-23 17:40:00">2026-11-23</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
