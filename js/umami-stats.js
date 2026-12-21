@@ -13,12 +13,26 @@
   var shareToken = null;
   var shareTokenPromise = null;
   var loading = false;
+  var failCount = 0;
+
+  function fetchWithRetry(url, options, attempts) {
+    attempts = attempts || 3;
+    return fetch(url, options).then(function (res) {
+      if (!res.ok && attempts > 1) throw new Error('HTTP ' + res.status);
+      return res;
+    }).catch(function (err) {
+      if (attempts <= 1) throw err;
+      var delay = 800 * (4 - attempts);
+      return new Promise(function (resolve) { window.setTimeout(resolve, delay); })
+        .then(function () { return fetchWithRetry(url, options, attempts - 1); });
+    });
+  }
 
   function fetchShareToken() {
     if (shareToken) return Promise.resolve(shareToken);
     if (shareTokenPromise) return shareTokenPromise;
 
-    shareTokenPromise = fetch(UMAMI_BASE + '/api/share/' + SHARE_SLUG, {
+    shareTokenPromise = fetchWithRetry(UMAMI_BASE + '/api/share/' + SHARE_SLUG, {
       headers: { Accept: 'application/json' }
     })
       .then(function (res) {
@@ -113,7 +127,7 @@
       .then(function (token) {
         var now = Date.now();
         var url = UMAMI_BASE + '/api/websites/9151455e-6ecd-4618-93f2-33b6d9a756ab/stats?startAt=0&endAt=' + now;
-        return fetch(url, {
+        return fetchWithRetry(url, {
           headers: {
             Accept: 'application/json',
             'x-umami-share-token': token,
@@ -126,13 +140,18 @@
         return res.json();
       })
       .then(function (data) {
+        failCount = 0;
         setText(els.uv, formatNumber(getValue(data.visitors)));
         setText(els.pv, formatNumber(getValue(data.pageviews)));
       })
       .catch(function (err) {
         console.warn('Umami stats unavailable:', err);
+        failCount += 1;
         setText(document.getElementById('umami-site-uv'), '--');
         setText(document.getElementById('umami-site-pv'), '--');
+        if (failCount < 3) {
+          window.setTimeout(function () { loadStats(); }, 5000 * failCount);
+        }
       })
       .finally(function () {
         loading = false;
