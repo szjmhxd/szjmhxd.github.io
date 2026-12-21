@@ -1,0 +1,5 @@
+/* 文章页头部 meta：分类/标签名整体换行，避免“部署运维”这类名称被拆成两行 */
+.post-meta-categories,
+.post-meta-tags {
+  white-space: nowrap;
+}
