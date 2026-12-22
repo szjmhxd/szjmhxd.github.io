@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="400" viewBox="0 0 1600 400" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#13183c"/><stop offset="100%" stop-color="#232f82"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="58%" cy="76%" r="58%">
+      <stop offset="0%" stop-color="#97a0e3" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#97a0e3" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1600" height="400" fill="url(#bg)"/>
+  <rect width="1600" height="400" fill="url(#glow)"/>
+<g transform="translate(1164.00,104.00) scale(5.33333)" fill="none" stroke="#97a0e3" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.97">
+
+  <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+
+</g>
+<g transform="translate(1312.00,126.00) scale(3.66667)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+
+  <path d="M12 8V4H8" />
+  <rect width="16" height="12" x="4" y="8" rx="2" />
+  <path d="M2 14h2" />
+  <path d="M20 14h2" />
+  <path d="M15 13v2" />
+  <path d="M9 13v2" />
+
+</g>
+  <rect x="182" y="112" width="5" height="52" fill="#97a0e3" rx="2.5"/>
+  <text x="206" y="152" font-size="44" font-weight="bold" fill="#ffffff">Pokemon Sleep 加好友</text>
+  <text x="208" y="194" font-size="21" fill="#97a0e3" opacity="0.9">ADB + OCR · 状态机防重复 · exe</text>
+</svg>

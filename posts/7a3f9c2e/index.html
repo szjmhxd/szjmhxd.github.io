@@ -1,0 +1,935 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="在 NAS 上用 Docker 部署 AstrBot、通过 SnowLuma 接入 QQ，并把插件从模板、配置、渲染、调试到发布串成一套可复用流程；附 20 多条实战踩坑清单与 AGENTS.md 约定。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/7a3f9c2e/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="在 NAS 上用 Docker 部署 AstrBot、通过 SnowLuma 接入 QQ，并把插件从模板、配置、渲染、调试到发布串成一套可复用流程；附 20 多条实战踩坑清单与 AGENTS.md 约定。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/7a3f9c2e/cover.svg">
+<meta property="article:published_time" content="2026-10-26T01:43:00.000Z">
+<meta property="article:modified_time" content="2026-12-16T09:15:00.000Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="AstrBot">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="Python">
+<meta property="article:tag" content="QQ机器人">
+<meta property="article:tag" content="插件开发">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://szjmhxd.github.io/posts/7a3f9c2e/cover.svg"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘",
+  "url": "https://szjmhxd.github.io/posts/7a3f9c2e/",
+  "image": "https://szjmhxd.github.io/posts/7a3f9c2e/cover.svg",
+  "datePublished": "2026-10-26T01:43:00.000Z",
+  "dateModified": "2026-12-16T09:15:00.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/7a3f9c2e/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">31</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">52</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">6</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/posts/7a3f9c2e/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-10-26T01:43:00.000Z" title="发表于 2026-10-26 09:43:00">2026-10-26</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-16T09:15:00.000Z" title="更新于 2026-12-16 17:15:00">2026-12-16</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E7%BC%96%E7%A8%8B%E5%BC%80%E5%8F%91/">编程开发</a></span></div><div class="meta-secondline"></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><p>从在 NAS 上跑起第一个 AstrBot 容器，到陆续维护 7 个插件，中间踩的坑比预想多：QQ 官方机器人接口受限、SnowLuma 的容器权限缺一不可、插件配置保存后不重载、宿主渲染悄悄多塞 2.4MB 资源、桩测试全过真机却全错……这篇把部署、接入 QQ、插件开发与调试、发布流程整理成一份可复用的手册，下次开新插件直接照着走。</p>
+<span id="more"></span>
+
+<h2 id="一、为什么选-AstrBot-SnowLuma"><a href="#一、为什么选-AstrBot-SnowLuma" class="headerlink" title="一、为什么选 AstrBot + SnowLuma"></a>一、为什么选 AstrBot + SnowLuma</h2><p>QQ 官方机器人用了几个月，个人开发者能拿到的接口越来越少：好友私聊不可用、群聊受限、卡片消息在 TIM 上直接失效。想要一个能私聊、能发卡片、能接 QQ &#x2F; KOOK &#x2F; 微信多平台的「AI 群友」，最终落到两条腿：</p>
+<ul>
+<li><strong>SnowLuma</strong> 负责 QQ 接入（进程注入 + OneBot v11 协议）；</li>
+<li><strong>AstrBot</strong> 负责对话、指令、插件和定时任务，插件用 Python 写，生态里已有几千个现成插件。</li>
+</ul>
+<p>部署、插件开发和踩坑经验都沉淀在开源仓库 <a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot-deploy-dev">szjmhxd&#x2F;astrbot-deploy-dev</a>，配套 <code>AGENTS.md</code> 方便后续让 AI Agent 按同一套约定继续写插件。</p>
+<h2 id="二、部署-AstrBot"><a href="#二、部署-AstrBot" class="headerlink" title="二、部署 AstrBot"></a>二、部署 AstrBot</h2><h3 id="1-一键脚本"><a href="#1-一键脚本" class="headerlink" title="1. 一键脚本"></a>1. 一键脚本</h3><p>Debian &#x2F; NAS 环境可以直接拉官方 <code>compose.yml</code> 并启动，不需要 clone 整个仓库：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> bash deploy/astrbot_deploy.sh --<span class="built_in">dir</span> /srv/docker/astrbot --mirror</span><br><span class="line"><span class="comment"># --dir      部署目录，默认 /srv/docker/astrbot</span></span><br><span class="line"><span class="comment"># --mirror   使用 DaoCloud 镜像加速</span></span><br><span class="line"><span class="comment"># --no-start 只准备文件不启动</span></span><br></pre></td></tr></table></figure>
+
+<p>脚本会先检查 6185 &#x2F; 6199 端口占用；如果目录里已有 <code>compose.yml</code>，会先备份再覆盖。</p>
+<h3 id="2-手动-compose"><a href="#2-手动-compose" class="headerlink" title="2. 手动 compose"></a>2. 手动 compose</h3><figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">services:</span></span><br><span class="line">  <span class="attr">astrbot:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">soulter/astrbot:latest</span>      <span class="comment"># 国内可换 m.daocloud.io/docker.io/soulter/astrbot:latest</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">astrbot</span></span><br><span class="line">    <span class="attr">restart:</span> <span class="string">unless-stopped</span></span><br><span class="line">    <span class="attr">security_opt:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="literal">no</span><span class="string">-new-privileges:true</span></span><br><span class="line">    <span class="attr">ports:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;6185:6185&quot;</span>                    <span class="comment"># WebUI 管理面板</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;6199:6199&quot;</span>                    <span class="comment"># OneBot v11 反向 WS；不接 QQ 可删</span></span><br><span class="line">    <span class="attr">environment:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">TZ=Asia/Shanghai</span></span><br><span class="line">    <span class="attr">volumes:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/vol1/1000/docker/astrbot/data:/AstrBot/data</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">/etc/localtime:/etc/localtime:ro</span></span><br></pre></td></tr></table></figure>
+
+<p>启动与首次登录：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p /vol1/1000/docker/astrbot/data</span><br><span class="line">docker compose up -d</span><br><span class="line">docker logs -f astrbot</span><br><span class="line">docker logs astrbot 2&gt;&amp;1 | grep -iE <span class="string">&#x27;password|密码|管理面板|dashboard&#x27;</span> | <span class="built_in">tail</span> -20</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li>面板地址是 <code>http://&lt;NAS内网IP&gt;:6185</code>，<strong>不能用 <code>localhost</code></strong>（容器隔离网络里打不开）；</li>
+<li>首次用户名常见为 <code>astrbot</code>，密码在启动日志里，登录后立刻修改；</li>
+<li>忘记密码：<code>docker exec -it astrbot astrbot password</code>，然后 <code>docker restart astrbot</code>；</li>
+<li>数据都在 <code>data/</code> 卷内，升级镜像前先备份该目录。</li>
+</ul>
+<h2 id="三、接入-QQ：SnowLuma-AstrBot"><a href="#三、接入-QQ：SnowLuma-AstrBot" class="headerlink" title="三、接入 QQ：SnowLuma + AstrBot"></a>三、接入 QQ：SnowLuma + AstrBot</h2><h3 id="1-连接方向"><a href="#1-连接方向" class="headerlink" title="1. 连接方向"></a>1. 连接方向</h3><p>AstrBot 的 OneBot v11 适配器（<code>aiocqhttp</code>）只做<strong>反向 WS 服务端</strong>，不会主动连 SnowLuma。正确方向是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">QQ ← 进程注入 ← SnowLuma（WS 客户端） --ws--&gt; AstrBot:6199/ws（服务端）</span><br></pre></td></tr></table></figure>
+
+<h3 id="2-SnowLuma-的四个必填参数"><a href="#2-SnowLuma-的四个必填参数" class="headerlink" title="2. SnowLuma 的四个必填参数"></a>2. SnowLuma 的四个必填参数</h3><table>
+<thead>
+<tr>
+<th>参数</th>
+<th>作用</th>
+<th>省了会怎样</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>cap_add: SYS_PTRACE</code></td>
+<td>hook 依赖 ptrace 注入 QQ 进程</td>
+<td>挂不上，QQ 在跑但收不到消息</td>
+</tr>
+<tr>
+<td><code>security_opt: seccomp=unconfined</code></td>
+<td>默认 seccomp 会拦 ptrace</td>
+<td>同上</td>
+</tr>
+<tr>
+<td><code>shm_size: 1gb</code></td>
+<td>QQ 基于 Chromium，依赖 <code>/dev/shm</code></td>
+<td>QQ 启动几秒后随机崩</td>
+</tr>
+<tr>
+<td><code>SNOWLUMA_HOOK_AUTOLOAD: 1</code></td>
+<td>扫码后自动加载 hook</td>
+<td>每次需手动 Load</td>
+</tr>
+</tbody></table>
+<p>同目录创建 <code>.env</code>（<strong>不要提交到仓库</strong>）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">VNC_PASSWD=&lt;自己生成的远程桌面密码&gt;</span><br><span class="line">TZ=Asia/Shanghai</span><br><span class="line">SNOWLUMA_UID=1000</span><br><span class="line">SNOWLUMA_GID=1000</span><br><span class="line">SNOWLUMA_ROOT=/vol1/1000/docker/snowluma</span><br></pre></td></tr></table></figure>
+
+<p>启动并验证注入能力：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p /vol1/1000/docker/snowluma/&#123;data,config,share&#125;</span><br><span class="line"><span class="built_in">chown</span> -R 1000:1000 /vol1/1000/docker/snowluma</span><br><span class="line"><span class="built_in">cd</span> /vol1/1000/docker/snowluma</span><br><span class="line">docker compose pull &amp;&amp; docker compose up -d</span><br><span class="line">docker logs -f snowluma</span><br><span class="line"></span><br><span class="line">docker <span class="built_in">exec</span> snowluma <span class="built_in">getcap</span> /usr/local/bin/node</span><br><span class="line"><span class="comment"># 期望输出包含 cap_sys_ptrace=ep</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="3-扫码登录"><a href="#3-扫码登录" class="headerlink" title="3. 扫码登录"></a>3. 扫码登录</h3><ol>
+<li>浏览器打开 <code>http://&lt;NAS_IP&gt;:6081/</code>，输入 <code>.env</code> 中的 <code>VNC_PASSWD</code>，远程桌面里 QQ 已自动启动，直接扫码；</li>
+<li>打开 <code>http://&lt;NAS_IP&gt;:5099/</code>，首次登录密码只显示一次：<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">docker logs snowluma 2&gt;&amp;1 | grep -E <span class="string">&quot;临时密码|initial credentials&quot;</span> | <span class="built_in">tail</span> -1</span><br></pre></td></tr></table></figure>
+登录后先同意 EULA 并修改密码；</li>
+<li>注入成功日志应类似：<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">[preload] succeeded. /opt/QQ/resources/app/major.node</span><br><span class="line">[Hook] pipe connected: PID=86</span><br></pre></td></tr></table></figure></li>
+</ol>
+<h3 id="4-组网与两端配置"><a href="#4-组网与两端配置" class="headerlink" title="4. 组网与两端配置"></a>4. 组网与两端配置</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">docker network create botnet</span><br><span class="line">docker network connect botnet astrbot</span><br><span class="line">docker network connect botnet snowluma</span><br><span class="line">docker <span class="built_in">exec</span> snowluma node -e <span class="string">&quot;require(&#x27;net&#x27;).connect(6199,&#x27;astrbot&#x27;).on(&#x27;connect&#x27;,()=&gt;&#123;console.log(&#x27;6199 OK&#x27;);process.exit(0)&#125;).on(&#x27;error&#x27;,e=&gt;&#123;console.log(&#x27;FAIL&#x27;,e.code);process.exit(1)&#125;)&quot;</span></span><br></pre></td></tr></table></figure>
+
+<p>输出 <code>6199 OK</code> 后再配置两端：</p>
+<p><strong>AstrBot 侧</strong>（6185 → 平台&#x2F;机器人 → 新增 OneBot v11）：反向 WebSocket 主机 <code>0.0.0.0</code>（<strong>不能填 <code>127.0.0.1</code></strong>，否则只监听 loopback）、端口 <code>6199</code>、自己生成的随机 Token。</p>
+<p><strong>SnowLuma 侧</strong>（5099 → OneBot 协议端点 → WS 客户端 → 新建）：URL 填 <code>ws://astrbot:6199/ws</code>，Token 与 AstrBot 侧完全一致，消息格式 <code>array</code>，角色 <code>Universal</code>，重连间隔 <code>5000</code>。</p>
+<p>保存后状态变为「正常 · 已连接」，<code>docker logs -f astrbot</code> 能收到平台事件即成功。</p>
+<h3 id="5-部署排错速查"><a href="#5-部署排错速查" class="headerlink" title="5. 部署排错速查"></a>5. 部署排错速查</h3><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>排查</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>面板打不开</td>
+<td>用 NAS 内网 IP 而非 localhost；确认 6185 已映射、防火墙放行</td>
+</tr>
+<tr>
+<td>容器启动即崩</td>
+<td>SnowLuma 检查 <code>shm_size</code> 与 ptrace 权限；AstrBot 检查 <code>data/</code> 挂载权限</td>
+</tr>
+<tr>
+<td>WebSocket 401</td>
+<td>两端 Token 不一致（一边有值一边空也会 401）</td>
+</tr>
+<tr>
+<td><code>wsClients</code> 为空</td>
+<td>SnowLuma URL 是否指向 <code>astrbot:6199/ws</code>、两容器是否在 <code>botnet</code>、AstrBot 是否监听 <code>0.0.0.0</code></td>
+</tr>
+<tr>
+<td>hook 没挂上</td>
+<td><code>getcap</code> 确认 node 有 <code>cap_sys_ptrace=ep</code>；确认 <code>SNOWLUMA_HOOK_AUTOLOAD=1</code></td>
+</tr>
+<tr>
+<td><code>docker network connect</code> 重启后失效</td>
+<td>在 compose 中声明外部网络，不要只手工 connect</td>
+</tr>
+<tr>
+<td>容器里没有 <code>ss</code> &#x2F; <code>netstat</code></td>
+<td>用 <code>node -e</code> 测端口，或进容器看 <code>/proc/net/tcp</code></td>
+</tr>
+</tbody></table>
+<h2 id="四、插件工程结构"><a href="#四、插件工程结构" class="headerlink" title="四、插件工程结构"></a>四、插件工程结构</h2><p>先逛 AstrBot 插件市场和 GitHub，确认是否已有同类插件、差在哪一块，再决定复用、二开还是自写，并把结论写进 README。拿到宿主当前版本（关于页 &#x2F; 启动日志）后再对照 API，不要按旧教程盲写。</p>
+<p>最小插件目录：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">astrbot_plugin_demo/</span><br><span class="line">├── main.py</span><br><span class="line">├── metadata.yaml</span><br><span class="line">├── _conf_schema.json</span><br><span class="line">├── requirements.txt</span><br><span class="line">├── README.md</span><br><span class="line">├── CHANGELOG.md</span><br><span class="line">└── LICENSE</span><br></pre></td></tr></table></figure>
+
+<p><code>main.py</code> 骨架：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> astrbot.api <span class="keyword">import</span> AstrBotConfig, logger</span><br><span class="line"><span class="keyword">from</span> astrbot.api.event <span class="keyword">import</span> AstrMessageEvent, <span class="built_in">filter</span></span><br><span class="line"><span class="keyword">from</span> astrbot.api.star <span class="keyword">import</span> Context, Star, StarTools</span><br><span class="line"></span><br><span class="line">PLUGIN_NAME = <span class="string">&quot;astrbot_plugin_demo&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">DemoPlugin</span>(<span class="title class_ inherited__">Star</span>):</span><br><span class="line">    <span class="keyword">def</span> <span class="title function_">__init__</span>(<span class="params">self, context: Context, config: AstrBotConfig</span>):</span><br><span class="line">        <span class="built_in">super</span>().__init__(context)</span><br><span class="line">        <span class="variable language_">self</span>.config = config</span><br><span class="line"></span><br><span class="line"><span class="meta">    @filter.command(<span class="params"><span class="string">&quot;demo&quot;</span></span>)</span></span><br><span class="line">    <span class="keyword">async</span> <span class="keyword">def</span> <span class="title function_">cmd_demo</span>(<span class="params">self, event: AstrMessageEvent</span>):</span><br><span class="line">        <span class="string">&quot;&quot;&quot;示例指令：回复当前配置开关。&quot;&quot;&quot;</span></span><br><span class="line">        <span class="keyword">try</span>:</span><br><span class="line">            enabled = <span class="built_in">bool</span>(<span class="variable language_">self</span>.config.get(<span class="string">&quot;enabled&quot;</span>, <span class="literal">True</span>))</span><br><span class="line">            <span class="keyword">yield</span> event.plain_result(<span class="string">f&quot;demo 插件运行中，enabled=<span class="subst">&#123;enabled&#125;</span>&quot;</span>)</span><br><span class="line">        <span class="keyword">except</span> Exception <span class="keyword">as</span> exc:  <span class="comment"># 不让异常打断事件循环</span></span><br><span class="line">            logger.error(<span class="string">f&quot;[<span class="subst">&#123;PLUGIN_NAME&#125;</span>] demo 指令失败: <span class="subst">&#123;exc&#125;</span>&quot;</span>)</span><br><span class="line">            <span class="keyword">yield</span> event.plain_result(<span class="string">&quot;执行失败，请查看日志&quot;</span>)</span><br><span class="line"></span><br><span class="line">    <span class="keyword">async</span> <span class="keyword">def</span> <span class="title function_">terminate</span>(<span class="params">self</span>):</span><br><span class="line">        <span class="string">&quot;&quot;&quot;插件卸载/重载时清理后台任务。&quot;&quot;&quot;</span></span><br><span class="line">        ...</span><br></pre></td></tr></table></figure>
+
+<ul>
+<li><code>_conf_schema.json</code> 每个字段都写 <code>type / description / hint / default</code>；</li>
+<li><code>requirements.txt</code> 只列宿主没有的依赖；</li>
+<li><code>metadata.yaml</code> 版本号与 <code>CHANGELOG.md</code> 保持一致；</li>
+<li>日志统一用 <code>from astrbot.api import logger</code>，不要用标准库 <code>logging</code> 兜底（市场审核会拦）；</li>
+<li><code>@filter.*</code> 装饰器全部放在 <code>main.py</code> 的插件类内，不要散落到其它模块。</li>
+</ul>
+<h2 id="五、指令、后台任务与配置"><a href="#五、指令、后台任务与配置" class="headerlink" title="五、指令、后台任务与配置"></a>五、指令、后台任务与配置</h2><h3 id="1-普通指令与可配置前缀"><a href="#1-普通指令与可配置前缀" class="headerlink" title="1. 普通指令与可配置前缀"></a>1. 普通指令与可配置前缀</h3><p>指令名固定的场景直接 <code>@filter.command(&quot;steam&quot;)</code>；需要像 <code>/qweather 天气</code> 这样整族指令时，用 <code>ALL</code> 处理器自己解析前缀：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@filter.event_message_type(<span class="params"><span class="built_in">filter</span>.EventMessageType.ALL</span>)</span></span><br><span class="line"><span class="keyword">async</span> <span class="keyword">def</span> <span class="title function_">on_any_message</span>(<span class="params">self, event: AstrMessageEvent</span>):</span><br><span class="line">    text = event.message_str.strip()</span><br><span class="line">    prefix = <span class="variable language_">self</span>._prefix()</span><br><span class="line">    <span class="keyword">if</span> <span class="keyword">not</span> text.startswith(prefix):</span><br><span class="line">        <span class="keyword">return</span>  <span class="comment"># 不拦别的插件，也不拦 LLM</span></span><br><span class="line">    ...</span><br></pre></td></tr></table></figure>
+
+<p>AstrBot 的 WakingCheckStage &#x2F; ProcessStage 只有在「被 @&#x2F;唤醒且尚未发送消息」时才调用 LLM，所以前缀不匹配立刻返回的 ALL 处理器不会让机器人「有问必答」。</p>
+<h3 id="2-主动推送与持久化"><a href="#2-主动推送与持久化" class="headerlink" title="2. 主动推送与持久化"></a>2. 主动推送与持久化</h3><ul>
+<li>定时推送用 <code>asyncio.create_task</code> 启动循环，保存 task 引用，在 <code>terminate()</code> 里 cancel；</li>
+<li>注意宿主可能重载插件，避免 <code>__init__</code> 里重复启动；</li>
+<li>每轮失败要退避（如 60s → 120s → 300s），成功恢复后补报；</li>
+<li>推送目标等状态用 <code>StarTools.get_data_dir(PLUGIN_NAME)</code> 持久化，不要只放内存；</li>
+<li>JSON 存储用「写临时文件 + <code>os.replace</code>」，读取异常回退默认值并记日志，不要写进插件代码目录。</li>
+</ul>
+<h3 id="3-配置读取的坑"><a href="#3-配置读取的坑" class="headerlink" title="3. 配置读取的坑"></a>3. 配置读取的坑</h3><ul>
+<li>把读取封装成 <code>_cfg(key, default)</code>，兼容 <code>self.config</code> 缺失字段或被宿主替换；</li>
+<li>AstrBot v4.29 起要自己保存 <code>Star.__init__</code> 传入的 <code>config</code>，不要盲信 <code>self.config</code> 永远最新；</li>
+<li>面板保存配置后插件<strong>不一定重载</strong>：高频读取的配置每次用时取最新值，或注册刷新回调；README 注明哪些配置需要重载。</li>
+</ul>
+<h2 id="六、渲染图片卡片"><a href="#六、渲染图片卡片" class="headerlink" title="六、渲染图片卡片"></a>六、渲染图片卡片</h2><ul>
+<li>优先 <code>self.html_render()</code>，模板用 Jinja2，Playwright 由宿主维护；</li>
+<li>主题变量跟随宿主深浅色，不要写死背景色 &#x2F; 文字色；</li>
+<li>出图前检查字体、图片 URL 可访问、模板变量缺失兜底；</li>
+<li>宿主渲染没有超时保护，外部接口（B 站封面、评论等）要自己设短超时，失败降级纯文本；</li>
+<li>平台单条消息约 16KB 截断，不要把大段 JSON &#x2F; CSS &#x2F; JS 塞进消息；</li>
+<li>图片读取后校验字节长度，避免半截图片被当成「防盗链」；</li>
+<li>模板只引用必要资源：有插件每次渲染多传了 2.4MB 的 Shiki 高亮资源，裁剪后恢复正常。</li>
+</ul>
+<h2 id="七、调试与测试"><a href="#七、调试与测试" class="headerlink" title="七、调试与测试"></a>七、调试与测试</h2><ol>
+<li><strong>看日志</strong>：<code>docker logs -f astrbot</code> 或 WebUI 日志页，关键分支打印结构化字段（不要打印 Token、手机号）；</li>
+<li><strong>热重载</strong>：WebUI 插件页重载后若行为没变，先确认加载的是不是新版本、日志有没有 import 报错；</li>
+<li><strong>真机覆盖</strong>：用测试群 &#x2F; 私聊触发指令，覆盖正常、空参数、外部接口异常、超长输出；</li>
+<li><strong>接口实测</strong>：平台文档不完整时，用真实客户端操作 + 抓包 &#x2F; 接口实测确认字段——KOOK 语音频道、Steam 好友状态、B 站评论类型都是这么确认的；</li>
+<li><strong>桩测试边界</strong>：桩测试覆盖解析与状态机，但不证明平台行为。KOOK 插件三个坑就是「43 项桩测试全过，真机全错」，真实平台验证不可省；</li>
+<li><strong>Smoke 不假绿</strong>：断言最终状态与日志，不只看进程退出码。</li>
+</ol>
+<h2 id="八、踩坑清单（来自-7-个插件）"><a href="#八、踩坑清单（来自-7-个插件）" class="headerlink" title="八、踩坑清单（来自 7 个插件）"></a>八、踩坑清单（来自 7 个插件）</h2><table>
+<thead>
+<tr>
+<th>插件 &#x2F; 场景</th>
+<th>坑</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>qweather</td>
+<td>坐标顺序写反</td>
+<td>统一 <code>lat,lng</code> 解析与单测样例</td>
+</tr>
+<tr>
+<td>qweather</td>
+<td>预警颜色「黄色」文案匹配导致静默失效</td>
+<td>用结构化等级字段 + 容错匹配</td>
+</tr>
+<tr>
+<td>qweather</td>
+<td>插件没拿到配置</td>
+<td>兼容 <code>AstrBotConfig</code> 初始化时机，字段缺失回退默认</td>
+</tr>
+<tr>
+<td>qweather</td>
+<td>保存配置插件不重载</td>
+<td>使用时读最新配置 &#x2F; 明确提示重载</td>
+</tr>
+<tr>
+<td>qweather</td>
+<td>HTTP 200 但数据是错误结构</td>
+<td>校验 JSON 结构与业务错误码</td>
+</tr>
+<tr>
+<td>qweather</td>
+<td>未计成本</td>
+<td>记录请求量并输出额度 &#x2F; 成本估算</td>
+</tr>
+<tr>
+<td>kook_tts_welcome</td>
+<td><code>/guild/view</code> 的 channels 没有语音频道</td>
+<td>用 <code>/channel/list</code> 并显式请求全量类型</td>
+</tr>
+<tr>
+<td>kook_tts_welcome</td>
+<td><code>/channel/list</code> 的 <code>type</code> 默认是 1</td>
+<td>不依赖默认值，传全部类型</td>
+</tr>
+<tr>
+<td>kook_tts_welcome</td>
+<td><code>get_group_id()</code> 是频道 ID 不是服务器 ID</td>
+<td>区分 guild_id &#x2F; channel_id</td>
+</tr>
+<tr>
+<td>kook_tts_welcome</td>
+<td>机器人读不到用户「正在玩」</td>
+<td>平台不下发该状态，放弃该功能</td>
+</tr>
+<tr>
+<td>steamhub</td>
+<td>AstrBot v4.29 的 <code>self.config</code> 刷新问题</td>
+<td>封装最新配置读取，不缓存过期对象</td>
+</tr>
+<tr>
+<td>steamhub</td>
+<td>Smoke 测试「假绿」</td>
+<td>断言最终状态与日志，不只看退出码</td>
+</tr>
+<tr>
+<td>steamhub</td>
+<td>管理员判断不认全局管理员</td>
+<td>分别判断平台管理员与全局管理员</td>
+</tr>
+<tr>
+<td>steamhub</td>
+<td>固定序号绑定</td>
+<td>不依赖好友列表顺序，持久化序号映射</td>
+</tr>
+<tr>
+<td>lolmatch</td>
+<td>淘汰赛占位场次被过滤</td>
+<td>保留占位场次，连线按数据而非位置猜</td>
+</tr>
+<tr>
+<td>lolmatch</td>
+<td>瑞士轮轮次数据丢失</td>
+<td>按轮次分组数据结构化输出</td>
+</tr>
+<tr>
+<td>lolmatch</td>
+<td>审核要求严格只用 AstrBot API</td>
+<td>清理私有导入与旁路调用</td>
+</tr>
+<tr>
+<td>bili_card</td>
+<td>每次渲染多传 2.4MB（Shiki）</td>
+<td>裁剪高亮资源，只引用必要资源</td>
+</tr>
+<tr>
+<td>bili_card</td>
+<td>封面只剩一条</td>
+<td>校验图片读取完整，不是防盗链</td>
+</tr>
+<tr>
+<td>bili_card</td>
+<td>深色主题不生效</td>
+<td>使用宿主主题变量并双主题预览</td>
+</tr>
+<tr>
+<td>bili_card</td>
+<td>评论接口 type 写死 1</td>
+<td>根据内容类型动态传参</td>
+</tr>
+<tr>
+<td>bili_card</td>
+<td>手机分享卡片识别失败</td>
+<td>兼容多种卡片 JSON 变形</td>
+</tr>
+<tr>
+<td>bili_card</td>
+<td>48 秒才出图</td>
+<td>外部请求短超时 + 文字降级</td>
+</tr>
+<tr>
+<td>通用</td>
+<td>使用标准库 <code>logging</code> 兜底</td>
+<td>审核不通过；统一 <code>from astrbot.api import logger</code></td>
+</tr>
+<tr>
+<td>通用</td>
+<td><code>@filter.*</code> 写在其它模块</td>
+<td>全部放 <code>main.py</code> 插件类内</td>
+</tr>
+</tbody></table>
+<h2 id="九、发布流程"><a href="#九、发布流程" class="headerlink" title="九、发布流程"></a>九、发布流程</h2><ol>
+<li>跑单测 + 真机验证，更新 <code>CHANGELOG.md</code> 与 <code>metadata.yaml</code> 版本号；</li>
+<li>打包 <code>astrbot_plugin_&lt;name&gt;_v&lt;version&gt;.zip</code>（顶层目录为插件目录名）；</li>
+<li><code>git commit</code> → <code>git tag vX.Y.Z</code> → 推送；网络受限时设置本地代理或改用 <code>gh</code>；</li>
+<li><code>gh release create vX.Y.Z dist/xxx.zip</code> 上传安装包并粘贴更新说明；</li>
+<li>在插件 README 与部署手册补充本次经验。</li>
+</ol>
+<h2 id="十、已维护的-AstrBot-插件"><a href="#十、已维护的-AstrBot-插件" class="headerlink" title="十、已维护的 AstrBot 插件"></a>十、已维护的 AstrBot 插件</h2><table>
+<thead>
+<tr>
+<th>插件</th>
+<th>功能</th>
+<th>仓库</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>astrbot_plugin_qweather</code></td>
+<td>和风天气订阅推送：多地址、定时推送、雨雪与灾害预警、额度报告</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_qweather">szjmhxd&#x2F;astrbot_plugin_qweather</a></td>
+</tr>
+<tr>
+<td><code>astrbot_plugin_lolmatch</code></td>
+<td>英雄联盟赛事：赛程赛果、逐局数据、瑞士轮 &#x2F; 双败晋级图、订阅推送</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_lolmatch">szjmhxd&#x2F;astrbot_plugin_lolmatch</a></td>
+</tr>
+<tr>
+<td><code>astrbot_plugin_steamhub</code></td>
+<td>Steam 好友中心：固定序号绑定、按群打码、上下线 &#x2F; 开玩推送</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_steamhub">szjmhxd&#x2F;astrbot_plugin_steamhub</a></td>
+</tr>
+<tr>
+<td><code>astrbot_plugin_bili_card</code></td>
+<td>B 站八类链接解析、复用宿主 <code>html_render</code> 出图</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_bili_card">szjmhxd&#x2F;astrbot_plugin_bili_card</a></td>
+</tr>
+<tr>
+<td><code>astrbot_plugin_kook_tts_welcome</code></td>
+<td>KOOK 语音频道进人自动 TTS 欢迎</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_kook_tts_welcome">szjmhxd&#x2F;astrbot_plugin_kook_tts_welcome</a></td>
+</tr>
+<tr>
+<td><code>astrbot_plugin_jmcomic</code></td>
+<td>漫画 &#x2F; 图集检索与按配置发送</td>
+<td><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_jmcomic">szjmhxd&#x2F;astrbot_plugin_jmcomic</a></td>
+</tr>
+<tr>
+<td><code>astrbot_plugin_local_weather</code></td>
+<td>本地天气查询（早期练手）</td>
+<td>—</td>
+</tr>
+</tbody></table>
+<h2 id="安全清单"><a href="#安全清单" class="headerlink" title="安全清单"></a>安全清单</h2><ul>
+<li>6185 &#x2F; 5099 &#x2F; 6081 只在内网或 VPN（如 Tailscale）暴露，不要直接映射公网；需要公网访问时前置反向代理 + HTTPS + 强密码；</li>
+<li><code>.env</code>、<code>data/</code>、<code>config/</code>、<code>share/</code> 加入 <code>.gitignore</code>，严禁提交；</li>
+<li>初始密码、OneBot Token 使用随机值并分别保存；更换 Token 后两端同时更新；</li>
+<li>定期备份 <code>astrbot/data</code> 与 <code>snowluma/share</code>（QQ 登录态丢失需重新扫码）；</li>
+<li>不使用来源不明的插件或镜像，插件只从官方市场或自己维护的仓库安装。</li>
+</ul>
+<h2 id="链接"><a href="#链接" class="headerlink" title="链接"></a>链接</h2><ul>
+<li>部署与开发手册仓库：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot-deploy-dev">https://github.com/szjmhxd/astrbot-deploy-dev</a></li>
+<li>部署脚本：<code>deploy/astrbot_deploy.sh</code>、<code>astrbot-compose.yml</code>、<code>snowluma-compose.yml</code></li>
+<li>插件开发约定：仓库内 <code>AGENTS.md</code></li>
+</ul>
+<h2 id="要点回顾"><a href="#要点回顾" class="headerlink" title="要点回顾"></a>要点回顾</h2><ul>
+<li><strong>AstrBot 是反向 WS 服务端</strong>：SnowLuma 作为客户端连 <code>ws://astrbot:6199/ws</code>，主机必须监听 <code>0.0.0.0</code>。</li>
+<li><strong>SnowLuma 四个参数缺一不可</strong>：<code>SYS_PTRACE</code>、<code>seccomp=unconfined</code>、<code>shm_size: 1gb</code>、<code>SNOWLUMA_HOOK_AUTOLOAD=1</code>。</li>
+<li><strong>配置不要缓存过期对象</strong>：自己保存 <code>__init__</code> 的 <code>config</code> 参数，保存配置后插件未必重载，高频配置每次取最新值。</li>
+<li><strong>图片渲染要限时降级</strong>：外部请求短超时、模板资源裁剪、双主题验证、警惕 16KB 消息截断。</li>
+<li><strong>桩测试全过不等于真机正确</strong>：平台行为必须用真实客户端或接口实测钉死，Smoke 要断言状态与日志。</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/7a3f9c2e/">https://szjmhxd.github.io/posts/7a3f9c2e/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Python/">Python</a><a class="post-meta__tags" href="/tags/AstrBot/">AstrBot</a><a class="post-meta__tags" href="/tags/%E6%8F%92%E4%BB%B6%E5%BC%80%E5%8F%91/">插件开发</a><a class="post-meta__tags" href="/tags/QQ%E6%9C%BA%E5%99%A8%E4%BA%BA/">QQ机器人</a><a class="post-meta__tags" href="/tags/Docker/">Docker</a></div><div class="post-share"><div class="social-share" data-image="/posts/7a3f9c2e/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/b28f908e/" title="给 AstrBot 写一个天气推送插件：12 次提交、6 个坑"><img class="cover" src="/posts/b28f908e/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">给 AstrBot 写一个天气推送插件：12 次提交、6 个坑</div></div><div class="info-2"><div class="info-item-1">起因每天早上出门前都要查一次天气：今天会不会下雨、要不要带伞、外面几度。手机上点开 App——开屏广告、定位授权、切城市，一套流程走下来十几秒，天天重复。 干脆让机器人自己推。目标很简单：工作日早上推一份当日天气，晚上推一份明天和后天，下雨下雪之前提前叫我一声，有气象预警也告诉我。 AstrBot 是个能接 QQ &#x2F; 微信 &#x2F; 飞书等平台的聊天机器人框架，写插件就是写个 Python 类。本来以为两三天能搞定，结果从 v1.0.0 磨到 v1.5.4，12 次提交。这篇把过程里值得记的东西写下来。   先看成品的输出： 12345678【天气｜公司｜示例市·示例区｜10-30 08:00】实况：晴 21.8°C　体感 16.8°C西 4 级　湿度 15%　气压 1015hPa　能见度 22.1km今天：7°~21°　晴明天：6°~15°　晴间多云转多云后天：8°~16°　少云转晴日出 06:36　日落 17:13空气：AQI 102 轻度污染（首要 PM10）  1234⚠️ 【公司·示例区】橙色大雾预警（↑ 黄色→橙色）发布时间：10-30 07:40内容：...</div></div></div></a><a class="pagination-related" href="/posts/e421246e/" title="放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人"><img class="cover" src="/posts/e421246e/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人</div></div><div class="info-2"><div class="info-item-1">QQ 官方机器人用了几个月，个人开发者能拿到的接口越来越少：好友私聊不可用、群聊受限，卡片消息在 TIM 上直接失效。想做一个能私聊、能发卡片消息的「AI 群友」，只能换自建路线。最终方案是 SnowLuma 负责 QQ 接入、AstrBot 负责对话，两个容器用 WebSocket 对接。这篇记录迁移原因、方案取舍、容器组网、扫码登录和部署里踩到的坑。 一、为什么要换掉官方机器人起点是 QQ 官方机器人。用了几个月，三个问题绕不过去： 1. 能力按开发者类型分级。 个人认证开发者有一大批接口直接不给，界面上只留一句话：   2. 好友私聊不可用，群聊也受限。 官方机器人的定位是”频道&#x2F;群内的服务号”，不是”一个能跟你私聊的号”。想把它当普通好友来用，做不到。 3. 卡片消息在 TIM 上直接失效。 这条最影响体验 —— 机器人返回的卡片类消息，手机 QQ 上还能看，TIM 桌面端就变成一串占位：   一句话：官方机器人是给企业做服务入口的产品，不是给个人做”AI 群友”的工具。目标不一致，越用越别扭。 二、为什么是 SnowLuma，而不是 NapCat自建路线的主流...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/1ccba84b/" title="B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card"><img class="cover" src="/posts/1ccba84b/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-04</div><div class="info-item-2">B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card</div></div><div class="info-2"><div class="info-item-1">群里有人发一条 B 站链接或 QQ 小程序卡片，机器人自动回一张信息卡片——这个需求很常见，AstrBot 市场里也有好几个现成插件：bili_resolver、bilicard、bili_card 等等。我挨个看了一遍源码，最后没选任何一个，自己写了 astrbot_plugin_bili_card。 原因不是现成的不能用，而是它们各差一块：有的只防 QQ 风控转链、不渲染卡片；有的强依赖 QQ 适配器；有的默认带 AI 总结；有的只解析视频和番剧。自己写的好处是——八类内容全解析、不要 AI 总结、样式完全可控。   一、目标与功能 八类内容：视频（含分 P）、番剧（ep&#x2F;ss&#x2F;md）、直播、专栏、动态、UP 空间、音频（au&#x2F;am）、视频评论； 短链与卡片：b23.tv 短链、手机分享卡片（各种字段变形）、小程序卡片； 不调用任何模型：没有 STT&#x2F;LLM，行为完全确定； 无额外依赖：复用 AstrBot 自带的 self.html_render()（HTML + Jinja2 → 图片，底层 Playwright 由宿主管理），插件...</div></div></div></a><a class="pagination-related" href="/posts/e421246e/" title="放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人"><img class="cover" src="/posts/e421246e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-26</div><div class="info-item-2">放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人</div></div><div class="info-2"><div class="info-item-1">QQ 官方机器人用了几个月，个人开发者能拿到的接口越来越少：好友私聊不可用、群聊受限，卡片消息在 TIM 上直接失效。想做一个能私聊、能发卡片消息的「AI 群友」，只能换自建路线。最终方案是 SnowLuma 负责 QQ 接入、AstrBot 负责对话，两个容器用 WebSocket 对接。这篇记录迁移原因、方案取舍、容器组网、扫码登录和部署里踩到的坑。 一、为什么要换掉官方机器人起点是 QQ 官方机器人。用了几个月，三个问题绕不过去： 1. 能力按开发者类型分级。 个人认证开发者有一大批接口直接不给，界面上只留一句话：   2. 好友私聊不可用，群聊也受限。 官方机器人的定位是”频道&#x2F;群内的服务号”，不是”一个能跟你私聊的号”。想把它当普通好友来用，做不到。 3. 卡片消息在 TIM 上直接失效。 这条最影响体验 —— 机器人返回的卡片类消息，手机 QQ 上还能看，TIM 桌面端就变成一串占位：   一句话：官方机器人是给企业做服务入口的产品，不是给个人做”AI 群友”的工具。目标不一致，越用越别扭。 二、为什么是 SnowLuma，而不是 NapCat自建路线的主流...</div></div></div></a><a class="pagination-related" href="/posts/92e1c0fa/" title="Steam 好友在玩什么：AstrBot 插件 steamhub 的 12 次迭代"><img class="cover" src="/posts/92e1c0fa/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">Steam 好友在玩什么：AstrBot 插件 steamhub 的 12 次迭代</div></div><div class="info-2"><div class="info-item-1">群里的日常之一是互相问「你在玩啥」。Steam 官方 Web API 能拿到好友的在线状态和当前游戏，AstrBot 市场里也已经有两个插件，但它们都没解决一个问题：我的 Steam 好友名单是固定的，但群里的平台用户和 Steam 账号之间的绑定关系，每次重新拉名单都可能会丢。 于是新建了一个插件 astrbot_plugin_steamhub，从 v1.0.0 迭代到 v1.9.2。这篇记录设计取舍、踩的坑和 GSI 的调研结论。   一、为什么新建，而不是改现成的先看了两个仓库：    插件 定位 值得借鉴的 不足    astrbot_plugin_steamwatch 后台轮询 + 上下线&#x2F;开始游戏推送 监控循环、批量拉取、分组订阅 没有好友导入与绑定；只监控「此刻在玩」   astrbot_plugin_steamgame 群内娱乐：游戏库、成就、对比、排行 模板丰富 无后台轮询；成就总数是采样前 12 款估算   它们的数据源主要是 5 个官方接口：GetPlayerSummaries、ResolveVanityURL、GetOwnedGames、GetP...</div></div></div></a><a class="pagination-related" href="/posts/2a6616e1/" title="给 AstrBot 写一个英雄联盟赛事插件：数据源、瑞士轮和晋级图"><img class="cover" src="/posts/2a6616e1/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-02</div><div class="info-item-2">给 AstrBot 写一个英雄联盟赛事插件：数据源、瑞士轮和晋级图</div></div><div class="info-2"><div class="info-item-1">群里聊英雄联盟比赛，想查「今天有没有 LPL」「刚那场谁赢了」「淘汰赛对阵图呢」，得自己开 App 翻。AstrBot 市场里有 CS2、瓦罗兰特、F1、RoboMaster 的赛事插件，唯独没有 LoL 职业赛事——全量 3082 个插件里，带「英雄联盟」的 2 个都是海克斯大乱斗查询。 那就自己写一个：astrbot_plugin_lolmatch。从 v1.0.0 一路迭代到 v1.14.0，这篇讲三个部分：数据源怎么选、瑞士轮&#x2F;双败晋级图怎么画、踩过的接口与渲染坑。   一、数据源：先把官方、第三方都实测一遍写插件之前，我把能找到的 LoL 赛事数据源全测了一遍：    数据源 能给什么 鉴权 实测结论    scoregg（玩加赛事） 赛程、赛果、BO、逐局 KDA、经济、大小龙、推塔、每局 10 名选手 无 ✅ 全通，中文队名，LPL&#x2F;世界赛都有   PandaScore 赛程赛果（免费档）；逐局与选手统计要 400€&#x2F;月 API Key 免费 1000 请求&#x2F;小时，可做备用   Leaguepedia 全球赛事+逐局比分 无 ...</div></div></div></a><a class="pagination-related" href="/posts/6de062a0/" title="KOOK 语音欢迎插件排错：同一个分页假设，我犯了三次"><img class="cover" src="/posts/6de062a0/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">KOOK 语音欢迎插件排错：同一个分页假设，我犯了三次</div></div><div class="info-2"><div class="info-item-1">我给 KOOK 写了一个语音欢迎插件：成员进语音频道，机器人自动加入，用 TTS 按昵称合成一句欢迎语，播完退出。 功能本身早就跑通了。真正耗掉一天的是另一件看起来更小的事：在文字频道里发 /语音欢迎试听，让它自己找到语音频道。 这一件事我改了四个版本，每次都觉得「这次肯定对了」。三次根因其实是同一个错误假设——以为 KOOK 的接口会返回我想要的那部分数据。   0. 三个坑，先给结果如果你只想要结论，这张表就够了：    坑 你看到的现象 真实原因 修于    /guild/view 的 channels 不含语音频道 文字频道解析正常，语音频道「一个都没有」 该字段只列文字频道，而代码只在它为空时才去查完整列表——它永远不空 v0.5.7   /channel/list 的 type 默认是 1 换用完整列表接口，结果还是「没有语音频道」 type 默认 1（文字），不传就只返回文字频道 v0.5.8   event.get_group_id() 给的是频道 ID 接口报 code=40000: guild_id 不存在或者你没有权限操作 KOOK 适配器把频道 ID 塞进...</div></div></div></a><a class="pagination-related" href="/posts/b28f908e/" title="给 AstrBot 写一个天气推送插件：12 次提交、6 个坑"><img class="cover" src="/posts/b28f908e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">给 AstrBot 写一个天气推送插件：12 次提交、6 个坑</div></div><div class="info-2"><div class="info-item-1">起因每天早上出门前都要查一次天气：今天会不会下雨、要不要带伞、外面几度。手机上点开 App——开屏广告、定位授权、切城市，一套流程走下来十几秒，天天重复。 干脆让机器人自己推。目标很简单：工作日早上推一份当日天气，晚上推一份明天和后天，下雨下雪之前提前叫我一声，有气象预警也告诉我。 AstrBot 是个能接 QQ &#x2F; 微信 &#x2F; 飞书等平台的聊天机器人框架，写插件就是写个 Python 类。本来以为两三天能搞定，结果从 v1.0.0 磨到 v1.5.4，12 次提交。这篇把过程里值得记的东西写下来。   先看成品的输出： 12345678【天气｜公司｜示例市·示例区｜10-30 08:00】实况：晴 21.8°C　体感 16.8°C西 4 级　湿度 15%　气压 1015hPa　能见度 22.1km今天：7°~21°　晴明天：6°~15°　晴间多云转多云后天：8°~16°　少云转晴日出 06:36　日落 17:13空气：AQI 102 轻度污染（首要 PM10）  1234⚠️ 【公司·示例区】橙色大雾预警（↑ 黄色→橙色）发布时间：10-30 07:40内容：...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">个人博客 · 技术笔记</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">31</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">52</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">6</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E4%B8%BA%E4%BB%80%E4%B9%88%E9%80%89-AstrBot-SnowLuma"><span class="toc-number">1.</span> <span class="toc-text">一、为什么选 AstrBot + SnowLuma</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E9%83%A8%E7%BD%B2-AstrBot"><span class="toc-number">2.</span> <span class="toc-text">二、部署 AstrBot</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E4%B8%80%E9%94%AE%E8%84%9A%E6%9C%AC"><span class="toc-number">2.1.</span> <span class="toc-text">1. 一键脚本</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E6%89%8B%E5%8A%A8-compose"><span class="toc-number">2.2.</span> <span class="toc-text">2. 手动 compose</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%8E%A5%E5%85%A5-QQ%EF%BC%9ASnowLuma-AstrBot"><span class="toc-number">3.</span> <span class="toc-text">三、接入 QQ：SnowLuma + AstrBot</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E8%BF%9E%E6%8E%A5%E6%96%B9%E5%90%91"><span class="toc-number">3.1.</span> <span class="toc-text">1. 连接方向</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-SnowLuma-%E7%9A%84%E5%9B%9B%E4%B8%AA%E5%BF%85%E5%A1%AB%E5%8F%82%E6%95%B0"><span class="toc-number">3.2.</span> <span class="toc-text">2. SnowLuma 的四个必填参数</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E6%89%AB%E7%A0%81%E7%99%BB%E5%BD%95"><span class="toc-number">3.3.</span> <span class="toc-text">3. 扫码登录</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-%E7%BB%84%E7%BD%91%E4%B8%8E%E4%B8%A4%E7%AB%AF%E9%85%8D%E7%BD%AE"><span class="toc-number">3.4.</span> <span class="toc-text">4. 组网与两端配置</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-%E9%83%A8%E7%BD%B2%E6%8E%92%E9%94%99%E9%80%9F%E6%9F%A5"><span class="toc-number">3.5.</span> <span class="toc-text">5. 部署排错速查</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E6%8F%92%E4%BB%B6%E5%B7%A5%E7%A8%8B%E7%BB%93%E6%9E%84"><span class="toc-number">4.</span> <span class="toc-text">四、插件工程结构</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E6%8C%87%E4%BB%A4%E3%80%81%E5%90%8E%E5%8F%B0%E4%BB%BB%E5%8A%A1%E4%B8%8E%E9%85%8D%E7%BD%AE"><span class="toc-number">5.</span> <span class="toc-text">五、指令、后台任务与配置</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E6%99%AE%E9%80%9A%E6%8C%87%E4%BB%A4%E4%B8%8E%E5%8F%AF%E9%85%8D%E7%BD%AE%E5%89%8D%E7%BC%80"><span class="toc-number">5.1.</span> <span class="toc-text">1. 普通指令与可配置前缀</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E4%B8%BB%E5%8A%A8%E6%8E%A8%E9%80%81%E4%B8%8E%E6%8C%81%E4%B9%85%E5%8C%96"><span class="toc-number">5.2.</span> <span class="toc-text">2. 主动推送与持久化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E9%85%8D%E7%BD%AE%E8%AF%BB%E5%8F%96%E7%9A%84%E5%9D%91"><span class="toc-number">5.3.</span> <span class="toc-text">3. 配置读取的坑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E6%B8%B2%E6%9F%93%E5%9B%BE%E7%89%87%E5%8D%A1%E7%89%87"><span class="toc-number">6.</span> <span class="toc-text">六、渲染图片卡片</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E8%B0%83%E8%AF%95%E4%B8%8E%E6%B5%8B%E8%AF%95"><span class="toc-number">7.</span> <span class="toc-text">七、调试与测试</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E8%B8%A9%E5%9D%91%E6%B8%85%E5%8D%95%EF%BC%88%E6%9D%A5%E8%87%AA-7-%E4%B8%AA%E6%8F%92%E4%BB%B6%EF%BC%89"><span class="toc-number">8.</span> <span class="toc-text">八、踩坑清单（来自 7 个插件）</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%9D%E3%80%81%E5%8F%91%E5%B8%83%E6%B5%81%E7%A8%8B"><span class="toc-number">9.</span> <span class="toc-text">九、发布流程</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8D%81%E3%80%81%E5%B7%B2%E7%BB%B4%E6%8A%A4%E7%9A%84-AstrBot-%E6%8F%92%E4%BB%B6"><span class="toc-number">10.</span> <span class="toc-text">十、已维护的 AstrBot 插件</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%89%E5%85%A8%E6%B8%85%E5%8D%95"><span class="toc-number">11.</span> <span class="toc-text">安全清单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%93%BE%E6%8E%A5"><span class="toc-number">12.</span> <span class="toc-text">链接</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%A6%81%E7%82%B9%E5%9B%9E%E9%A1%BE"><span class="toc-number">13.</span> <span class="toc-text">要点回顾</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"><img src="/posts/f92f42eb/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"/></a><div class="content"><a class="title" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完">Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完</a><time datetime="2026-12-22T07:00:00.000Z" title="发表于 2026-12-22 15:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/0b915907/" title="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档"><img src="/posts/0b915907/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档"/></a><div class="content"><a class="title" href="/posts/0b915907/" title="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档">musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档</a><time datetime="2026-12-22T03:30:00.000Z" title="发表于 2026-12-22 11:30:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD"><img src="/posts/75e609ff/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="从 DVD 到 CD：把图案刻进一张音乐 CD"/></a><div class="content"><a class="title" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD">从 DVD 到 CD：把图案刻进一张音乐 CD</a><time datetime="2026-12-22T03:00:00.000Z" title="发表于 2026-12-22 11:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/8c57ebf9/" title="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记"><img src="/posts/8c57ebf9/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记"/></a><div class="content"><a class="title" href="/posts/8c57ebf9/" title="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记">用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记</a><time datetime="2026-12-22T02:30:00.000Z" title="发表于 2026-12-22 10:30:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/b35707ea/" title="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘"><img src="/posts/b35707ea/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘"/></a><div class="content"><a class="title" href="/posts/b35707ea/" title="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘">想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘</a><time datetime="2026-12-22T02:00:00.000Z" title="发表于 2026-12-22 10:00:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script></div></body></html>

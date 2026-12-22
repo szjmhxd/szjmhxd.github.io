@@ -1,0 +1,677 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="一套 66.3 GB、3121 个老歌文件的音乐库：标签完整率只有 7%。为它写了 musictidy：名称识别 + 音频指纹、多源曲目匹配、标签写入与目录重组，最后打包成 GUI 和 exe。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/0b915907/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="一套 66.3 GB、3121 个老歌文件的音乐库：标签完整率只有 7%。为它写了 musictidy：名称识别 + 音频指纹、多源曲目匹配、标签写入与目录重组，最后打包成 GUI 和 exe。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/0b915907/cover.svg">
+<meta property="article:published_time" content="2026-12-22T03:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-22T02:31:48.796Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="Python">
+<meta property="article:tag" content="工具">
+<meta property="article:tag" content="开源">
+<meta property="article:tag" content="音乐库">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://szjmhxd.github.io/posts/0b915907/cover.svg"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档",
+  "url": "https://szjmhxd.github.io/posts/0b915907/",
+  "image": "https://szjmhxd.github.io/posts/0b915907/cover.svg",
+  "datePublished": "2026-12-22T03:30:00.000Z",
+  "dateModified": "2026-12-22T02:31:48.796Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/0b915907/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">31</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">52</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">6</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/posts/0b915907/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-22T03:30:00.000Z" title="发表于 2026-12-22 11:30:00">2026-12-22</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-22T02:31:48.796Z" title="更新于 2026-12-22 10:31:48">2026-12-22</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/">开源项目</a></span></div><div class="meta-secondline"></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><p>家里 NAS 上存着十几年的老歌：3121 个文件、66.3 GB，来自各种下载站、网盘分享和 CD 抓轨。本来想装个现成的音乐整理软件一键搞定，读了 210 个抽样文件的标签之后就放弃了——</p>
+<table>
+<thead>
+<tr>
+<th>缺失项</th>
+<th align="right">比例</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>无曲名</td>
+<td align="right">48%</td>
+</tr>
+<tr>
+<td>无歌手</td>
+<td align="right">54%</td>
+</tr>
+<tr>
+<td>无专辑</td>
+<td align="right">47%</td>
+</tr>
+<tr>
+<td>无曲序</td>
+<td align="right">79%</td>
+</tr>
+<tr>
+<td>字段里是倒卖站广告</td>
+<td align="right">17%</td>
+</tr>
+</tbody></table>
+<p><code>001.王心凌 - 爱的天灵灵.flac</code> 的专辑标签是 <code>[60yp.com] 更多音乐全集下载</code>，歌手字段被塞进了曲序号；另一批文件干脆没有标签。结论很直接：<strong>任何「读标签自动整理」的软件在这套库上都会输出垃圾</strong>。</p>
+<p>于是花了几天，从脚本写到工具再开源：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/musictidy">musictidy</a>（MIT）。</p>
+<span id="more"></span>
+
+<h2 id="一、库长什么样"><a href="#一、库长什么样" class="headerlink" title="一、库长什么样"></a>一、库长什么样</h2><ul>
+<li><strong>66.3 GB &#x2F; 3121 个文件</strong>，真实曲目约 1533 首，大量无损和 MP3 双份；</li>
+<li>7 套互不相干的目录逻辑：有的先按音质分目录再按专辑，有的平铺把音质写进目录名；</li>
+<li>926 个文件放在「同名目录套同名目录」里，叠三层；</li>
+<li>文件名规范 6 种，常见 <code>曲名 - 歌手</code> 反序命名；</li>
+<li>合辑混入，比如周杰伦《天台》原声带目录里混着别人的歌。</li>
+</ul>
+<p>还有一个反直觉的点：<code>33 个单字歌名 + 8 个纯数字歌名</code>（《追》《枫》《11》《18》）全是真名，一开始差点当脏数据清掉。</p>
+<h2 id="二、先解决问题，再选软件"><a href="#二、先解决问题，再选软件" class="headerlink" title="二、先解决问题，再选软件"></a>二、先解决问题，再选软件</h2><p>最初的方案是 MusicTag + Mp3tag，但实测发现 MusicTag 在这台机器上没装、而且它不读音频内容也不看 MD5。真正要自己写代码的原因是三个硬需求：</p>
+<ol>
+<li><strong>曲序和年份缺失 69% &#x2F; 89%</strong>，必须按专辑查曲目表来补；</li>
+<li>同一首歌的 FLAC 和 MP3 副本要判断「是不是同一个录音」；</li>
+<li>不能按错误标签把文件搬进残缺目录——曲序和年份不齐时，搬一次错一次。</li>
+</ol>
+<p>所以流程定成：<strong>先去重 → 再补标签 → 最后动目录</strong>。</p>
+<h2 id="三、去重：不依赖标签也能判准"><a href="#三、去重：不依赖标签也能判准" class="headerlink" title="三、去重：不依赖标签也能判准"></a>三、去重：不依赖标签也能判准</h2><p>判据是 <code>(artist, title)</code> + 时长 ±3 秒容差，缺少的字段用文件名补。跑出结果：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">重复组: &#123;&#x27;C-跨格式&#x27;: 685, &#x27;B-同曲异专辑&#x27;: 86, &#x27;A-硬重复&#x27;: 4&#125;</span><br><span class="line">可移走: 902 个文件 / 8.2 GB</span><br></pre></td></tr></table></figure>
+
+<p>几个细节：</p>
+<ul>
+<li>最初脚本遇到 <code>title</code> 为空就 <code>continue</code>，只查了 40% 的库，跨格式重复显示 0 组；修掉「缺字段用文件名兜底」后才正常。</li>
+<li>9 个「曲名 - 歌手」反序文件名被当成 9 份副本，改成按歌手名判断分隔符左右之后修复。</li>
+<li>繁简异体（<code>G.E.M.鄧紫棋</code> &#x2F; <code>G.E.M.邓紫棋</code> &#x2F; <code>邓紫棋</code>）统一后，孤本数从 1153 降到 799。</li>
+<li>并发：24 线程 252 秒扫完，128 线程 184 秒只快 27%——瓶颈是 NAS 的 SMB 往返，24 并发封顶。</li>
+<li>还是留了一个教训：79 组「同曲异专辑」里的 29 组全无损重复（约 1.0 GB）不自动删，留哪套属于收藏取舍。</li>
+</ul>
+<h2 id="四、补标签：为什么放弃纯指纹路线"><a href="#四、补标签：为什么放弃纯指纹路线" class="headerlink" title="四、补标签：为什么放弃纯指纹路线"></a>四、补标签：为什么放弃纯指纹路线</h2><p>很多人第一反应是用 Chromaprint + AcoustID。实测后的结论是：<strong>指纹只回答「这是什么歌」，回答不了「它排第几」</strong>；而库里最大缺口恰恰是曲序和年份。更麻烦的是华语元数据——MusicBrainz 查周杰伦《叶惠美》返回的是日本版，曲名全是日文译名，写进去就毁了。</p>
+<p>指纹确实有用，用在<strong>去重交叉验证</strong>：用官方 <code>fpcalc</code> 算 12 对 FLAC↔MP3，相似度 0.998–1.000；而 ffmpeg 自带的 <code>-f chromaprint</code> 对同一对文件只能给 0.57（随机水平 0.5），差点被坑成废路线。</p>
+<p>最终走的路线是「按专辑分组查曲目表」：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">文件名 &quot;张韶涵 - 06.给你给我.flac&quot;</span><br><span class="line">  → 搜到单曲 → 拿到专辑 id</span><br><span class="line">  → 查整张专辑的曲目表（歌名 + 时长 + 曲序 + 碟号 + 年份）</span><br><span class="line">  → 用「歌名相同 + 时长差 ≤2 秒」确定它是第几首</span><br></pre></td></tr></table></figure>
+
+<p>一次请求拿到整张专辑，3121 个文件的请求量从 3121 次降到约 524 次。踩过接口坑：</p>
+<ul>
+<li>网易云 <code>api/cloudsearch/pc</code> 可用，<code>api/search/get/web</code> 返回 405；<code>position</code> 字段有错，<strong>文件名序号绝对优先</strong>——那是抓轨时从 CD 读出来的；</li>
+<li>QQ 旧搜索接口 <code>client_search_cp</code> 已死，新接口 <code>musicu.fcg</code> 必须 <strong>POST</strong>，<code>comm</code> 参数要给全，缺一项就返回 2001 看着像没结果；</li>
+<li>周杰伦等歌手强制走 QQ 源，搜不到自动换源重试；</li>
+<li>封面尺寸限制到 300&#x2F;500 px，避免 800×800 大图让 3121 个文件多占 3.7 GB。</li>
+</ul>
+<p>最终标签结果：3051 个有曲序的文件，曲名&#x2F;专辑&#x2F;年份&#x2F;曲序 100%，封面 100%，歌词 99%（缺的 22 个是纯音乐）。120 个凤凰传奇 WAV 不能转码，逐 RIFF 块比对确认写入 ID3 后 <code>fmt </code>&#x2F;<code>data</code>&#x2F;<code>LIST</code> 块 MD5 完全一致，只追加一个 <code>id3 </code> 块。</p>
+<h2 id="五、归档：模板和三个真-bug"><a href="#五、归档：模板和三个真-bug" class="headerlink" title="五、归档：模板和三个真 bug"></a>五、归档：模板和三个真 bug</h2><p>目录模板：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">&lt;歌手&gt;\&lt;年份&gt; - &lt;专辑&gt;\&lt;两位曲序&gt; &lt;曲名&gt;.&lt;ext&gt;</span><br></pre></td></tr></table></figure>
+
+<p>结果：1304 个归档（42.5 GB）、1400 个重复待删（20.8 GB）、417 个待确认（7.9 GB，曲序靠猜或没匹配上，保留原样）。歌手目录从 77 个收敛到 29 个。</p>
+<p>修掉的三个 bug 值得记：</p>
+<ol>
+<li><strong>多碟专辑曲序撞车</strong>：《My Story》36 首里有 50 个文件因为 CD2&#x2F;CD3 的 <code>01</code> 撞车丢失，改用跨碟连续序号。</li>
+<li><strong>大小字段不可靠</strong>：<code>audio_files.csv</code> 里的 Size 和实际字节数对不上，按大小认领文件全失败，改用移动日志定位 + 旧文件名兜底。</li>
+<li><strong>匹配分阈值太严</strong>：<code>score&lt;0.85</code> 把可靠记录也拦进待确认，改为只拦「曲名对不上」和「曲序靠时长猜」。</li>
+</ol>
+<h2 id="六、整理成工具：musictidy"><a href="#六、整理成工具：musictidy" class="headerlink" title="六、整理成工具：musictidy"></a>六、整理成工具：musictidy</h2><p>把整套流程抽成 Python 包，CLI + Tkinter GUI 双入口，仓库公开：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">musictidy/</span><br><span class="line">  core.py       识别引擎（多音源、专辑分组、指纹验证）</span><br><span class="line">  writer.py     标签写入（六项 + 封面 + 歌词，dry-run/断点续写）</span><br><span class="line">  pipeline.py   scan → match → write → organize → export</span><br><span class="line">  quality.py    音质比对（位深 × 采样率 × 声道）</span><br><span class="line">  exporter.py   外置 .lrc / cover.jpg / folder.jpg</span><br><span class="line">  gui.py        Tkinter 图形界面</span><br></pre></td></tr></table></figure>
+
+<p>依赖只有 <code>mutagen</code> + <code>zhconv</code>，路径全部改成环境变量&#x2F;自动发现。GUI 流程是五步按钮：选目录 → 扫描 → 识别 → 写入 → 归档 → 导出歌词封面。</p>
+<h3 id="v0-1-4：一条污染链"><a href="#v0-1-4：一条污染链" class="headerlink" title="v0.1.4：一条污染链"></a>v0.1.4：一条污染链</h3><p>工具开源之后，拿最新版跑真实库又发现一个问题：归档结果里冒出了 <code>用户429910790</code>、<code>纯数字 QQ 号</code>、「嘻嘻」这种账号文件夹。根因是一条完整链条：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">下载站文件 → 歌手标签写的是上传者账号 → 拿账号搜不到歌 → 识别失败</span><br><span class="line">→ 归档时退回到用标签里的歌手命名目录 → 账号文件夹诞生</span><br></pre></td></tr></table></figure>
+
+<p>v0.1.4 加了四层防线：<code>clean_artist()</code> 剔除账号&#x2F;网址水印&#x2F;「词曲：xxx」前缀；从歌词头 <code>[ar:]</code> 或同名 <code>.lrc</code> 取歌手真值；把 <code>[ar:]</code> 作为识别线索参与匹配；归档命名时账号名一律跳过，退到 <code>[ar:]</code> 再退「未知」。实测 6 个账号目录全部归位到张杰、邓紫棋、凤凰传奇、张碧晨、许嵩、陈慧琳。</p>
+<h2 id="七、怎么用"><a href="#七、怎么用" class="headerlink" title="七、怎么用"></a>七、怎么用</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">pip install -r requirements.txt</span><br><span class="line">python -m musictidy            <span class="comment"># 打开 GUI</span></span><br><span class="line">python -m musictidy --<span class="built_in">help</span>     <span class="comment"># 或纯 CLI</span></span><br></pre></td></tr></table></figure>
+
+<p>写标签会修改音频文件，建议首次先 <code>--dry-run</code>；曲序的可信度天然低于曲名，对归档结果不满意可以看 <code>_待确认</code> 目录。仓库和 exe 发布页：</p>
+<ul>
+<li><a target="_blank" rel="noopener" href="https://github.com/szjmhxd/musictidy">https://github.com/szjmhxd/musictidy</a></li>
+</ul>
+<p>接口思路参考了 <a target="_blank" rel="noopener" href="https://github.com/leafxdd/musictag-recovered">leafxdd&#x2F;musictag-recovered</a>（MIT），在此致谢。</p>
+<h2 id="要点回顾"><a href="#要点回顾" class="headerlink" title="要点回顾"></a>要点回顾</h2><ul>
+<li><strong>先看数据再选工具</strong>：标签完整率只有 7% 时，任何依赖标签的自动整理都会失败。</li>
+<li><strong>去重和归档是两件事</strong>：<code>(artist, title) + 时长</code> 足以去重；曲序和年份必须另查专辑曲目表。</li>
+<li><strong>指纹适合验证不适合补元数据</strong>：同名多版本、华语译名混乱是硬伤；且 ffmpeg 自带 chromaprint 不可靠，要用官方 <code>fpcalc</code>。</li>
+<li><strong>接口要按平台实测</strong>：网易云 <code>position</code> 不可信（文件名序号优先）、QQ 旧接口已死、新接口必须 POST。</li>
+<li><strong>归档前先拦住脏歌手名</strong>：下载站的账号名会一路污染成目录名，<code>clean_artist</code> + 歌词 <code>[ar:]</code> 兜底。</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/0b915907/">https://szjmhxd.github.io/posts/0b915907/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Python/">Python</a><a class="post-meta__tags" href="/tags/%E5%BC%80%E6%BA%90/">开源</a><a class="post-meta__tags" href="/tags/%E9%9F%B3%E4%B9%90%E5%BA%93/">音乐库</a><a class="post-meta__tags" href="/tags/%E5%B7%A5%E5%85%B7/">工具</a></div><div class="post-share"><div class="social-share" data-image="/posts/0b915907/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"><img class="cover" src="/posts/f92f42eb/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完</div></div><div class="info-2"><div class="info-item-1">Pokemon Sleep 的好友上限是 50 人，加满之后每天能互相领礼物；但游戏里加好友只能手动输入 12 位研究者代码，一个码从打开弹窗到点下「申請」要十几秒。社区里有一份公开的好友代码收集表（fcswap），于是想着写个脚本把 85 个代码批量申请掉。 结果断断续续做成了一个带菜单的桌面工具：pokemon-sleep-friend-tool，Release 提供单文件 exe。这篇记一下实现思路和踩过的坑。   一、难点不在 ADB，在「怎么知道点到了哪」手机&#x2F;平板连上 ADB 之后，点点点谁都会。真正麻烦的是游戏没有可供自动化的控件 ID，只能：  截图 + OCR 认当前在哪个页面：主选单、社群研究、好友名单、追加好友、搜尋用戶弹窗、結果頁； 按页面类型走不同路径，而不是背一串固定坐标； 失败时保存截图和所有 OCR 文字块坐标，事后靠现场定位。  最终的模块结构： 1234567app.py            交互菜单：1 清好友 / 2 发申请 / 3 记录管理 / 4 换设备 / 0 退出env.py            自检 adb、列出设备...</div></div></div></a><a class="pagination-related" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD"><img class="cover" src="/posts/75e609ff/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">从 DVD 到 CD：把图案刻进一张音乐 CD</div></div><div class="info-2"><div class="info-item-1">DVD-R 上的测试图刻出来之后，自然想试 CD：一来 CD-R 更便宜，二来一张能读出数据和图案的 CD，比一张只有数据的测试盘有意思得多。结果 CD 比 DVD 多踩了三个坑：音轨盘的测速限制、自动生成的角度修正把噪声当信号、以及预设装不进 DiscImageStudio。 这篇记录 CD 的完整流程，最后附上把一首歌和专辑封面刻进同一张 CD 的踩坑——如果只是想「在光盘上画图」，前半篇足够；想做一张能听又能看的盘，后半篇有文件名和格式的细节。     一、CD 和 DVD 哪不一样   项 DVD-R CD-R    标定方式 读取计时 timing + geo 音轨盘 timing 会被拒，主要靠 geo 单点标准差   典型转速 CAV 约 3600 rpm，最后降到 2355 rpm 约 1892 rpm（圈时 31.70 ms）   盘面可见度 相对好一些（染料&#x2F;面积混色） CD-R 是可见性最差的盘型，只适合手电筒斜照观赏   几何关键常数 起始半径 r0、轨距、角度修正 同上，另外多一个「沿轨道绝对位置」无法计时测出   先说清预期：DiscImag...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/fa5857ce/" title="MediaShelf：把混乱的本地影视库整理成刮削器认得的结构"><img class="cover" src="/posts/fa5857ce/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-27</div><div class="info-item-2">MediaShelf：把混乱的本地影视库整理成刮削器认得的结构</div></div><div class="info-2"><div class="info-item-1">下载的影视资源，文件名是发布组的命名习惯：长发公主.Tangled.2010.BluRay.1080p.x265.10bit.3Audio.MNHD-FRDS.mkv、01.flv、2026-07-25 第5期上.mkv。Jellyfin&#x2F;Emby 的刮削器按「片名 (年份)」去 TMDB 找条目，文件名对不上就识别不出，海报、简介、评分全是空的。手工改 50 个文件还能忍，改 2000 个就是另一回事。 MediaShelf 是一个开源的 Windows 桌面工具（Python + PySide6），把「扫描 → 联网识别 → 预览 → 执行」做成一条流水线：读 TMDB 元数据，按你定的命名模板改名、归目录、生成 nfo 和海报。电影、剧集、综艺三类都覆盖。本文是它的匹配引擎设计与 2000+ 文件整理的实测记录。 源码与下载：github.com&#x2F;szjmhxd&#x2F;media-shelf   目标结构：让刮削器一眼认出整理的终点是 Jellyfin&#x2F;Emby 惯例的目录布局：    类型 目录结构 示例    电影（无系列） 片名 (年...</div></div></div></a><a class="pagination-related" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"><img class="cover" src="/posts/f92f42eb/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-22</div><div class="info-item-2">Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完</div></div><div class="info-2"><div class="info-item-1">Pokemon Sleep 的好友上限是 50 人，加满之后每天能互相领礼物；但游戏里加好友只能手动输入 12 位研究者代码，一个码从打开弹窗到点下「申請」要十几秒。社区里有一份公开的好友代码收集表（fcswap），于是想着写个脚本把 85 个代码批量申请掉。 结果断断续续做成了一个带菜单的桌面工具：pokemon-sleep-friend-tool，Release 提供单文件 exe。这篇记一下实现思路和踩过的坑。   一、难点不在 ADB，在「怎么知道点到了哪」手机&#x2F;平板连上 ADB 之后，点点点谁都会。真正麻烦的是游戏没有可供自动化的控件 ID，只能：  截图 + OCR 认当前在哪个页面：主选单、社群研究、好友名单、追加好友、搜尋用戶弹窗、結果頁； 按页面类型走不同路径，而不是背一串固定坐标； 失败时保存截图和所有 OCR 文字块坐标，事后靠现场定位。  最终的模块结构： 1234567app.py            交互菜单：1 清好友 / 2 发申请 / 3 记录管理 / 4 换设备 / 0 退出env.py            自检 adb、列出设备...</div></div></div></a><a class="pagination-related" href="/posts/3f7c9a21/" title="小米妙享的投屏窗口没有右键返回，我用 AutoHotkey 补了一套鼠标手势"><img class="cover" src="/posts/3f7c9a21/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-22</div><div class="info-item-2">小米妙享的投屏窗口没有右键返回，我用 AutoHotkey 补了一套鼠标手势</div></div><div class="info-2"><div class="info-item-1">手机投屏到电脑这件事，我有两套工具在轮换用：scrcpy 系（现在主要是 qtscrcpy）和小米妙享。 scrcpy 那边的操作是肌肉记忆：右键返回、中键回桌面、Ctrl+滚轮 捏合缩放。妙享的画面更清楚、延迟更低、连接也更省事，但它把这几个手势全丢了——鼠标在投屏窗口里只能点、能滚，想返回得把手机拿起来，或者去点窗口边缘的虚拟导航栏。 这篇记录的是怎么在不改妙享、不注入进程、不依赖 adb 的前提下，把「右键返回、中键回桌面」这套操作补回来。 先把需求钉死不是「给妙享加功能」，而是三条具体要求：    需求 说明    右键短按 &#x3D; 返回 和 scrcpy 一致，不需要看键盘   中键短按 &#x3D; 回桌面 同上   不干扰原有操作 左键点击、滚轮滚动、右键在窗口外弹菜单，全部保持原样   「不改原程序」是硬约束。妙享是装在 C:\Program Files\MI\ 下的商业软件，注入 DLL 或者打补丁，升级一次就失效，出问题还不好排查。 妙享其实已经有一半翻「小米电脑管家 → 工具 → 妙享桌面」的设置页，会发现三个键盘快捷键：   Alt+B 返回上级、A...</div></div></div></a><a class="pagination-related" href="/posts/6de062a0/" title="KOOK 语音欢迎插件排错：同一个分页假设，我犯了三次"><img class="cover" src="/posts/6de062a0/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">KOOK 语音欢迎插件排错：同一个分页假设，我犯了三次</div></div><div class="info-2"><div class="info-item-1">我给 KOOK 写了一个语音欢迎插件：成员进语音频道，机器人自动加入，用 TTS 按昵称合成一句欢迎语，播完退出。 功能本身早就跑通了。真正耗掉一天的是另一件看起来更小的事：在文字频道里发 /语音欢迎试听，让它自己找到语音频道。 这一件事我改了四个版本，每次都觉得「这次肯定对了」。三次根因其实是同一个错误假设——以为 KOOK 的接口会返回我想要的那部分数据。   0. 三个坑，先给结果如果你只想要结论，这张表就够了：    坑 你看到的现象 真实原因 修于    /guild/view 的 channels 不含语音频道 文字频道解析正常，语音频道「一个都没有」 该字段只列文字频道，而代码只在它为空时才去查完整列表——它永远不空 v0.5.7   /channel/list 的 type 默认是 1 换用完整列表接口，结果还是「没有语音频道」 type 默认 1（文字），不传就只返回文字频道 v0.5.8   event.get_group_id() 给的是频道 ID 接口报 code=40000: guild_id 不存在或者你没有权限操作 KOOK 适配器把频道 ID 塞进...</div></div></div></a><a class="pagination-related" href="/posts/7a3f9c2e/" title="AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘"><img class="cover" src="/posts/7a3f9c2e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-26</div><div class="info-item-2">AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘</div></div><div class="info-2"><div class="info-item-1">从在 NAS 上跑起第一个 AstrBot 容器，到陆续维护 7 个插件，中间踩的坑比预想多：QQ 官方机器人接口受限、SnowLuma 的容器权限缺一不可、插件配置保存后不重载、宿主渲染悄悄多塞 2.4MB 资源、桩测试全过真机却全错……这篇把部署、接入 QQ、插件开发与调试、发布流程整理成一份可复用的手册，下次开新插件直接照着走。   一、为什么选 AstrBot + SnowLumaQQ 官方机器人用了几个月，个人开发者能拿到的接口越来越少：好友私聊不可用、群聊受限、卡片消息在 TIM 上直接失效。想要一个能私聊、能发卡片、能接 QQ &#x2F; KOOK &#x2F; 微信多平台的「AI 群友」，最终落到两条腿：  SnowLuma 负责 QQ 接入（进程注入 + OneBot v11 协议）； AstrBot 负责对话、指令、插件和定时任务，插件用 Python 写，生态里已有几千个现成插件。  部署、插件开发和踩坑经验都沉淀在开源仓库 szjmhxd&#x2F;astrbot-deploy-dev，配套 AGENTS.md 方便后续让 AI Agent 按同一套约定...</div></div></div></a><a class="pagination-related" href="/posts/92e1c0fa/" title="Steam 好友在玩什么：AstrBot 插件 steamhub 的 12 次迭代"><img class="cover" src="/posts/92e1c0fa/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">Steam 好友在玩什么：AstrBot 插件 steamhub 的 12 次迭代</div></div><div class="info-2"><div class="info-item-1">群里的日常之一是互相问「你在玩啥」。Steam 官方 Web API 能拿到好友的在线状态和当前游戏，AstrBot 市场里也已经有两个插件，但它们都没解决一个问题：我的 Steam 好友名单是固定的，但群里的平台用户和 Steam 账号之间的绑定关系，每次重新拉名单都可能会丢。 于是新建了一个插件 astrbot_plugin_steamhub，从 v1.0.0 迭代到 v1.9.2。这篇记录设计取舍、踩的坑和 GSI 的调研结论。   一、为什么新建，而不是改现成的先看了两个仓库：    插件 定位 值得借鉴的 不足    astrbot_plugin_steamwatch 后台轮询 + 上下线&#x2F;开始游戏推送 监控循环、批量拉取、分组订阅 没有好友导入与绑定；只监控「此刻在玩」   astrbot_plugin_steamgame 群内娱乐：游戏库、成就、对比、排行 模板丰富 无后台轮询；成就总数是采样前 12 款估算   它们的数据源主要是 5 个官方接口：GetPlayerSummaries、ResolveVanityURL、GetOwnedGames、GetP...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">个人博客 · 技术笔记</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">31</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">52</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">6</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E5%BA%93%E9%95%BF%E4%BB%80%E4%B9%88%E6%A0%B7"><span class="toc-number">1.</span> <span class="toc-text">一、库长什么样</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E5%85%88%E8%A7%A3%E5%86%B3%E9%97%AE%E9%A2%98%EF%BC%8C%E5%86%8D%E9%80%89%E8%BD%AF%E4%BB%B6"><span class="toc-number">2.</span> <span class="toc-text">二、先解决问题，再选软件</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E5%8E%BB%E9%87%8D%EF%BC%9A%E4%B8%8D%E4%BE%9D%E8%B5%96%E6%A0%87%E7%AD%BE%E4%B9%9F%E8%83%BD%E5%88%A4%E5%87%86"><span class="toc-number">3.</span> <span class="toc-text">三、去重：不依赖标签也能判准</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E8%A1%A5%E6%A0%87%E7%AD%BE%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E6%94%BE%E5%BC%83%E7%BA%AF%E6%8C%87%E7%BA%B9%E8%B7%AF%E7%BA%BF"><span class="toc-number">4.</span> <span class="toc-text">四、补标签：为什么放弃纯指纹路线</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E5%BD%92%E6%A1%A3%EF%BC%9A%E6%A8%A1%E6%9D%BF%E5%92%8C%E4%B8%89%E4%B8%AA%E7%9C%9F-bug"><span class="toc-number">5.</span> <span class="toc-text">五、归档：模板和三个真 bug</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E6%95%B4%E7%90%86%E6%88%90%E5%B7%A5%E5%85%B7%EF%BC%9Amusictidy"><span class="toc-number">6.</span> <span class="toc-text">六、整理成工具：musictidy</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#v0-1-4%EF%BC%9A%E4%B8%80%E6%9D%A1%E6%B1%A1%E6%9F%93%E9%93%BE"><span class="toc-number">6.1.</span> <span class="toc-text">v0.1.4：一条污染链</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E6%80%8E%E4%B9%88%E7%94%A8"><span class="toc-number">7.</span> <span class="toc-text">七、怎么用</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%A6%81%E7%82%B9%E5%9B%9E%E9%A1%BE"><span class="toc-number">8.</span> <span class="toc-text">要点回顾</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"><img src="/posts/f92f42eb/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"/></a><div class="content"><a class="title" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完">Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完</a><time datetime="2026-12-22T07:00:00.000Z" title="发表于 2026-12-22 15:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/0b915907/" title="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档"><img src="/posts/0b915907/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档"/></a><div class="content"><a class="title" href="/posts/0b915907/" title="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档">musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档</a><time datetime="2026-12-22T03:30:00.000Z" title="发表于 2026-12-22 11:30:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD"><img src="/posts/75e609ff/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="从 DVD 到 CD：把图案刻进一张音乐 CD"/></a><div class="content"><a class="title" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD">从 DVD 到 CD：把图案刻进一张音乐 CD</a><time datetime="2026-12-22T03:00:00.000Z" title="发表于 2026-12-22 11:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/8c57ebf9/" title="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记"><img src="/posts/8c57ebf9/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记"/></a><div class="content"><a class="title" href="/posts/8c57ebf9/" title="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记">用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记</a><time datetime="2026-12-22T02:30:00.000Z" title="发表于 2026-12-22 10:30:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/b35707ea/" title="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘"><img src="/posts/b35707ea/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘"/></a><div class="content"><a class="title" href="/posts/b35707ea/" title="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘">想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘</a><time datetime="2026-12-22T02:00:00.000Z" title="发表于 2026-12-22 10:00:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script></div></body></html>

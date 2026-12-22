@@ -1,0 +1,663 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="对比五个现成 AstrBot 插件后自写 B 站解析卡片：八类内容 + 短链&#x2F;小程序卡片，复用宿主 html_render，踩过 2.4MB Shiki 注入、16384 字节截断、主题变量、评论接口 type 等坑。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/1ccba84b/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="对比五个现成 AstrBot 插件后自写 B 站解析卡片：八类内容 + 短链&#x2F;小程序卡片，复用宿主 html_render，踩过 2.4MB Shiki 注入、16384 字节截断、主题变量、评论接口 type 等坑。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/1ccba84b/cover.svg">
+<meta property="article:published_time" content="2026-11-04T08:52:00.000Z">
+<meta property="article:modified_time" content="2026-11-10T01:45:00.000Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="AstrBot">
+<meta property="article:tag" content="Python">
+<meta property="article:tag" content="哔哩哔哩">
+<meta property="article:tag" content="插件开发">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://szjmhxd.github.io/posts/1ccba84b/cover.svg"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card",
+  "url": "https://szjmhxd.github.io/posts/1ccba84b/",
+  "image": "https://szjmhxd.github.io/posts/1ccba84b/cover.svg",
+  "datePublished": "2026-11-04T08:52:00.000Z",
+  "dateModified": "2026-11-10T01:45:00.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/1ccba84b/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">31</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">52</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">6</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg" id="page-header" style="background-image: url(/posts/1ccba84b/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">B 站链接解析卡片：我为什么最后自己写了 astrbot_plugin_bili_card</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-11-04T08:52:00.000Z" title="发表于 2026-11-04 16:52:00">2026-11-04</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-11-10T01:45:00.000Z" title="更新于 2026-11-10 09:45:00">2026-11-10</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E7%BC%96%E7%A8%8B%E5%BC%80%E5%8F%91/">编程开发</a></span></div><div class="meta-secondline"></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><p>群里有人发一条 B 站链接或 QQ 小程序卡片，机器人自动回一张信息卡片——这个需求很常见，AstrBot 市场里也有好几个现成插件：<code>bili_resolver</code>、<code>bilicard</code>、<code>bili_card</code> 等等。我挨个看了一遍源码，最后没选任何一个，自己写了 <a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_bili_card">astrbot_plugin_bili_card</a>。</p>
+<p>原因不是现成的不能用，而是它们各差一块：有的只防 QQ 风控转链、不渲染卡片；有的强依赖 QQ 适配器；有的默认带 AI 总结；有的只解析视频和番剧。自己写的好处是——<strong>八类内容全解析、不要 AI 总结、样式完全可控</strong>。</p>
+<span id="more"></span>
+
+<h2 id="一、目标与功能"><a href="#一、目标与功能" class="headerlink" title="一、目标与功能"></a>一、目标与功能</h2><ul>
+<li><strong>八类内容</strong>：视频（含分 P）、番剧（ep&#x2F;ss&#x2F;md）、直播、专栏、动态、UP 空间、音频（au&#x2F;am）、视频评论；</li>
+<li><strong>短链与卡片</strong>：<code>b23.tv</code> 短链、手机分享卡片（各种字段变形）、小程序卡片；</li>
+<li><strong>不调用任何模型</strong>：没有 STT&#x2F;LLM，行为完全确定；</li>
+<li><strong>无额外依赖</strong>：复用 AstrBot 自带的 <code>self.html_render()</code>（HTML + Jinja2 → 图片，底层 Playwright 由宿主管理），插件本身只依赖 <code>aiohttp</code>；</li>
+<li><strong>视频卡片带热评</strong>：B 站「按热度」前 3 条评论（评论者、正文两行截断、点赞数）；</li>
+<li><strong>浅色&#x2F;深色主题</strong>，默认 Logo 是粉色版 B 站小电视线稿加「解析」两字；</li>
+<li><strong>图片 + 文字双发</strong>：卡片之后补一条原链接文本，渲染失败自动退回纯文本。</li>
+</ul>
+<h2 id="二、架构与关键决定"><a href="#二、架构与关键决定" class="headerlink" title="二、架构与关键决定"></a>二、架构与关键决定</h2><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">astrbot_plugin_bili_card/</span><br><span class="line">  main.py            指令、自动解析、冷却去重</span><br><span class="line">  core/</span><br><span class="line">    api.py           B 站接口客户端（解析短链 / WBI 签名 / 取数 / 评论）</span><br><span class="line">    wbi.py           WBI 签名（w_img_key）</span><br><span class="line">    renderer.py      模板上下文与取舍</span><br><span class="line">  templates/card.html</span><br><span class="line">  tests/ tools/preview.py</span><br></pre></td></tr></table></figure>
+
+<ol>
+<li><strong>图片防盗链</strong>：B 站图床校验 Referer，HTML 里写远程图片地址渲染出来是白块。所以封面和头像先下载再转 base64 内联，渲染阶段不产生外部请求。</li>
+<li><strong>WBI 签名</strong>：动态和空间接口需要 <code>w_img_key</code> 签名，实现在 <code>core/wbi.py</code>，30 分钟密钥缓存，单测用公开样例向量校验置换表。</li>
+<li><strong>自动解析静默失败，手动指令报错</strong>：群里网络抖一下不该刷报错；用户主动发 <code>/bili</code> 时要告诉他为什么没解析出来。</li>
+<li><strong>两种输出模式</strong>：自动触发失败时静默，手动指令返回明确错误；渲染异常回退文字。</li>
+</ol>
+<h2 id="三、上线之后踩的坑"><a href="#三、上线之后踩的坑" class="headerlink" title="三、上线之后踩的坑"></a>三、上线之后踩的坑</h2><p>这个插件一共发了 v1.0.0 → v1.0.8 八个版本，几乎每个版本都是被真实使用问题推出来的。</p>
+<h3 id="1-每次渲染多传-2-4-MB"><a href="#1-每次渲染多传-2-4-MB" class="headerlink" title="1. 每次渲染多传 2.4 MB"></a>1. 每次渲染多传 2.4 MB</h3><p>AstrBot 的 <code>html_render()</code> 会给<strong>任何</strong>自定义模板无条件注入一份 2.4 MB 的 Shiki 代码高亮运行时；卡片里根本没有代码块。实测官方渲染端点：</p>
+<table>
+<thead>
+<tr>
+<th>请求体</th>
+<th>耗时</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>2.41 MB（带 Shiki）</td>
+<td>7.7 s</td>
+</tr>
+<tr>
+<td>0.06 MB（不带）</td>
+<td>2.2–2.9 s</td>
+</tr>
+</tbody></table>
+<p>宿主代码里有个判断：模板中出现 <code>astrbot-t2i-shiki-runtime</code> 这个 id 就跳过注入。于是在 <code>&lt;head&gt;</code> 放一个同 id 的空 <code>script</code>，2.4 MB 不再上传。</p>
+<h3 id="2-封面只剩一条：不是防盗链，是读取被截断"><a href="#2-封面只剩一条：不是防盗链，是读取被截断" class="headerlink" title="2. 封面只剩一条：不是防盗链，是读取被截断"></a>2. 封面只剩一条：不是防盗链，是读取被截断</h3><p>改完压缩后，头像正常了，封面还是只剩顶部一条。排查请求体长度时发现插件拿到的封面只有 <strong>16384 字节</strong>，而图床实际返回 39508 字节。根因是 <code>resp.content.read(n)</code> 只会返回当前可用的数据块，不会等数据收满：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">data = <span class="keyword">await</span> resp.content.read(<span class="number">65536</span>)   <span class="comment"># 只读到第一块 16384 字节</span></span><br></pre></td></tr></table></figure>
+
+<p>改用流式累积读到 EOF 才解决。另外封面、头像按显示尺寸向图床要缩略图（<code>@720w_405h_1c.webp</code>）：封面 341 KB → 39 KB，头像 107 KB → 2 KB，模板从 600 KB 降到 60 KB，实测 4.9 s → 2.5 s。</p>
+<h3 id="3-深色主题从第一版起就没生效"><a href="#3-深色主题从第一版起就没生效" class="headerlink" title="3. 深色主题从第一版起就没生效"></a>3. 深色主题从第一版起就没生效</h3><p>模板写的是 <code>&lt;body class=&quot;&#123;&#123; theme &#125;&#125;&quot;&gt;</code>，但插件只传了 <code>&#123;&quot;c&quot;: ctx&#125;</code>——<code>theme</code> 是顶层变量，body 的 class 永远是空字符串。之所以一直没被发现，是因为本地预览工具是直接渲染的，绕过了插件的传参路径。修完后在冒烟测试里加了断言，少传这一项直接失败。</p>
+<h3 id="4-评论接口-type-写死了-1"><a href="#4-评论接口-type-写死了-1" class="headerlink" title="4. 评论接口 type 写死了 1"></a>4. 评论接口 <code>type</code> 写死了 1</h3><p>「怎么都没有热门评论」——原因不在渲染，是 <code>/x/v2/reply</code> 的 <code>type</code> 被写死成 <code>1</code>，而动态、番剧、专栏的评论区不是这个类型，请求根本没发出去。按内容类型映射 <code>comment_type</code> 后解决。顺带确认：视频热评 <code>sort=2</code> <strong>匿名就能读</strong>，不需要任何 Cookie。</p>
+<h3 id="5-手机分享卡片识别失败"><a href="#5-手机分享卡片识别失败" class="headerlink" title="5. 手机分享卡片识别失败"></a>5. 手机分享卡片识别失败</h3><p>旧代码有一行预判：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> <span class="string">&quot;bilibili&quot;</span> <span class="keyword">not</span> <span class="keyword">in</span> raw.lower() <span class="keyword">and</span> <span class="string">&quot;b23.tv&quot;</span> <span class="keyword">not</span> <span class="keyword">in</span> raw:</span><br><span class="line">    <span class="keyword">return</span> []</span><br></pre></td></tr></table></figure>
+
+<p>手机端分享卡片经常只有一串短链、标题里连站名都没有，于是整张卡片被直接丢弃。新版处理四种情况：不再预判、反复百分号解码、还原 <code>https:\/\/</code>、白名单字段没找到时全文扫描始终参与（旧逻辑是白名单找到 <code>qun.qq.com</code> 跳转壳就停了，真正的 b23 地址被挡住）。</p>
+<h3 id="6-48-秒才出图：宿主渲染没有超时"><a href="#6-48-秒才出图：宿主渲染没有超时" class="headerlink" title="6. 48 秒才出图：宿主渲染没有超时"></a>6. 48 秒才出图：宿主渲染没有超时</h3><p>取数 0.63 s、请求体 51 KB、两个官方端点分别 3.22 s &#x2F; 1.69 s——慢在 AstrBot 的 <code>render_custom_template</code>：POST <strong>没有设置 <code>ClientTimeout</code></strong>，而且换端点只在报错时才换（「慢但最终成功」永远不换）。插件的 <code>render_timeout</code> 只写进请求体给服务端 Playwright 用，管不住连接。</p>
+<p>改法：<code>render_timeout</code> 从「单次超时」变成「总预算」——默认 20 s &#x3D; 第一次 10 s + 第二次 8 s + 余量，每次比服务端多留 1 秒让它返回干净错误。同样的 48 秒排队，现在 10 s 超时后第 2 次约 2 s 出图；都超时就退回文字。取数和出图分开计时，日志会写明慢在哪段。</p>
+<h3 id="7-审核要求：不要-logging-兜底"><a href="#7-审核要求：不要-logging-兜底" class="headerlink" title="7. 审核要求：不要 logging 兜底"></a>7. 审核要求：不要 <code>logging</code> 兜底</h3><p>安全检查指出 <code>core/api.py</code> 用了标准库 <code>logging</code> 做回退。最后选择更彻底的做法：<strong>logger 变成必传参数</strong>，<code>import logging</code> 全删，类型用只声明 <code>debug/info/warning</code> 的 <code>LoggerLike</code> 协议描述；漏传会直接 <code>TypeError</code>。新增 <code>tests/test_logging_policy.py</code> 用正则扫全仓，任何人加回 <code>import logging</code> 测试就挂。</p>
+<p>另外访问动态接口需要 SESSDATA，但只在动态这一类需要；作者检查插件时把配置项保留下来（删掉代码后动态链接会从「解析失败」变成「完全没反应」），文档里明确不要把自己的 SESSDATA 发给别人。测试期间截图里露出的 Cookie 也已提醒失效。</p>
+<h2 id="四、验证与版本"><a href="#四、验证与版本" class="headerlink" title="四、验证与版本"></a>四、验证与版本</h2><table>
+<thead>
+<tr>
+<th>项</th>
+<th>数值</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>单元测试</td>
+<td>133 条</td>
+</tr>
+<tr>
+<td>加载冒烟</td>
+<td>35 项（用桩模拟 AstrBot：消息 → 识别 → 取数 → 渲染 → 出图 + 文字）</td>
+</tr>
+<tr>
+<td>最终版本</td>
+<td>v1.0.8</td>
+</tr>
+<tr>
+<td>额外工具</td>
+<td><code>tools/preview.py --shot</code> 不启动 AstrBot 也能出图调样式</td>
+</tr>
+</tbody></table>
+<p><code>metadata.yaml</code> 已按官方文档补齐，声明平台 aiocqhttp、KOOK、Telegram、Discord、QQ 官方（卡片是图片消息，这些平台都能发）。Docker 部署记得给容器装中文字体（<code>fonts-noto-cjk</code>），否则卡片中文会变豆腐块；运行需要 AstrBot ≥ 4.16。</p>
+<h2 id="五、链接"><a href="#五、链接" class="headerlink" title="五、链接"></a>五、链接</h2><ul>
+<li>仓库：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_bili_card">https://github.com/szjmhxd/astrbot_plugin_bili_card</a></li>
+<li>各版本 Release 与扁平 zip：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/astrbot_plugin_bili_card/releases">https://github.com/szjmhxd/astrbot_plugin_bili_card/releases</a></li>
+</ul>
+<h2 id="要点回顾"><a href="#要点回顾" class="headerlink" title="要点回顾"></a>要点回顾</h2><ul>
+<li><strong>现成插件不满足时自写更省事</strong>：复用宿主 <code>html_render</code>，插件只依赖 <code>aiohttp</code>，不引入 Playwright。</li>
+<li><strong>B 站图床要内联</strong>，而且缩略图参数能大幅压缩体积；<code>read(n)</code> 不等于读满 n 字节，要读流。</li>
+<li><strong>模板里的顶层变量要传</strong>（<code>theme</code>）；本地预览工具绕过宿主传参，会让这类问题静默失效。</li>
+<li><strong>热评接口按内容类型传 <code>type</code></strong>；视频热评匿名可读，动态才需要 SESSDATA。</li>
+<li><strong>宿主渲染没超时</strong>时，插件自己按总预算切分重试；比服务端多留 1 秒拿干净错误。</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/1ccba84b/">https://szjmhxd.github.io/posts/1ccba84b/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Python/">Python</a><a class="post-meta__tags" href="/tags/AstrBot/">AstrBot</a><a class="post-meta__tags" href="/tags/%E6%8F%92%E4%BB%B6%E5%BC%80%E5%8F%91/">插件开发</a><a class="post-meta__tags" href="/tags/%E5%93%94%E5%93%A9%E5%93%94%E5%93%A9/">哔哩哔哩</a></div><div class="post-share"><div class="social-share" data-image="/posts/1ccba84b/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/7d2c1b8e/" title="微信输入法的算式结果时灵时不灵，我用 AutoHotkey 补了个按 = 出答案的"><img class="cover" src="/posts/7d2c1b8e/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">微信输入法的算式结果时灵时不灵，我用 AutoHotkey 补了个按 = 出答案的</div></div><div class="info-2"><div class="info-item-1">先说结论写了一个 AutoHotkey v2 脚本，在任意 Windows 输入框里敲算式，按 = 直接在等号后面补出答案： 12312*(3+4)=            →  12*(3+4)=84总共 100+2=          →  总共 100+2=102110+2=112 再敲 +99=  →  110+2=112+99=211  不调用任何输入法，不侵入目标程序，不需要在浏览器和 Excel 之间来回切计算器。  仓库：https://github.com/szjmhxd/ahk-scripts 依赖：Windows 10&#x2F;11 + AutoHotkey v2.0（v1 不行）  先看效果敲完算式还没按等号，光标旁已经把结果显示出来了：   按 =，答案直接接在等号后面，你写的算式一个字符都不动：   前面有中文、有空格也认得出哪一段是算式：   算完可以接着算，以上一个结果为起点：   算不出来就什么都不做，= 保持原样：      场景：要的是「随手算一笔」，不是打开计算器公司财务的日常是核对一堆数：报销单上的金额、表格里的合计、微信里报过来的数字...</div></div></div></a><a class="pagination-related" href="/posts/2a6616e1/" title="给 AstrBot 写一个英雄联盟赛事插件：数据源、瑞士轮和晋级图"><img class="cover" src="/posts/2a6616e1/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">给 AstrBot 写一个英雄联盟赛事插件：数据源、瑞士轮和晋级图</div></div><div class="info-2"><div class="info-item-1">群里聊英雄联盟比赛，想查「今天有没有 LPL」「刚那场谁赢了」「淘汰赛对阵图呢」，得自己开 App 翻。AstrBot 市场里有 CS2、瓦罗兰特、F1、RoboMaster 的赛事插件，唯独没有 LoL 职业赛事——全量 3082 个插件里，带「英雄联盟」的 2 个都是海克斯大乱斗查询。 那就自己写一个：astrbot_plugin_lolmatch。从 v1.0.0 一路迭代到 v1.14.0，这篇讲三个部分：数据源怎么选、瑞士轮&#x2F;双败晋级图怎么画、踩过的接口与渲染坑。   一、数据源：先把官方、第三方都实测一遍写插件之前，我把能找到的 LoL 赛事数据源全测了一遍：    数据源 能给什么 鉴权 实测结论    scoregg（玩加赛事） 赛程、赛果、BO、逐局 KDA、经济、大小龙、推塔、每局 10 名选手 无 ✅ 全通，中文队名，LPL&#x2F;世界赛都有   PandaScore 赛程赛果（免费档）；逐局与选手统计要 400€&#x2F;月 API Key 免费 1000 请求&#x2F;小时，可做备用   Leaguepedia 全球赛事+逐局比分 无 ...</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/92e1c0fa/" title="Steam 好友在玩什么：AstrBot 插件 steamhub 的 12 次迭代"><img class="cover" src="/posts/92e1c0fa/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">Steam 好友在玩什么：AstrBot 插件 steamhub 的 12 次迭代</div></div><div class="info-2"><div class="info-item-1">群里的日常之一是互相问「你在玩啥」。Steam 官方 Web API 能拿到好友的在线状态和当前游戏，AstrBot 市场里也已经有两个插件，但它们都没解决一个问题：我的 Steam 好友名单是固定的，但群里的平台用户和 Steam 账号之间的绑定关系，每次重新拉名单都可能会丢。 于是新建了一个插件 astrbot_plugin_steamhub，从 v1.0.0 迭代到 v1.9.2。这篇记录设计取舍、踩的坑和 GSI 的调研结论。   一、为什么新建，而不是改现成的先看了两个仓库：    插件 定位 值得借鉴的 不足    astrbot_plugin_steamwatch 后台轮询 + 上下线&#x2F;开始游戏推送 监控循环、批量拉取、分组订阅 没有好友导入与绑定；只监控「此刻在玩」   astrbot_plugin_steamgame 群内娱乐：游戏库、成就、对比、排行 模板丰富 无后台轮询；成就总数是采样前 12 款估算   它们的数据源主要是 5 个官方接口：GetPlayerSummaries、ResolveVanityURL、GetOwnedGames、GetP...</div></div></div></a><a class="pagination-related" href="/posts/b28f908e/" title="给 AstrBot 写一个天气推送插件：12 次提交、6 个坑"><img class="cover" src="/posts/b28f908e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">给 AstrBot 写一个天气推送插件：12 次提交、6 个坑</div></div><div class="info-2"><div class="info-item-1">起因每天早上出门前都要查一次天气：今天会不会下雨、要不要带伞、外面几度。手机上点开 App——开屏广告、定位授权、切城市，一套流程走下来十几秒，天天重复。 干脆让机器人自己推。目标很简单：工作日早上推一份当日天气，晚上推一份明天和后天，下雨下雪之前提前叫我一声，有气象预警也告诉我。 AstrBot 是个能接 QQ &#x2F; 微信 &#x2F; 飞书等平台的聊天机器人框架，写插件就是写个 Python 类。本来以为两三天能搞定，结果从 v1.0.0 磨到 v1.5.4，12 次提交。这篇把过程里值得记的东西写下来。   先看成品的输出： 12345678【天气｜公司｜示例市·示例区｜10-30 08:00】实况：晴 21.8°C　体感 16.8°C西 4 级　湿度 15%　气压 1015hPa　能见度 22.1km今天：7°~21°　晴明天：6°~15°　晴间多云转多云后天：8°~16°　少云转晴日出 06:36　日落 17:13空气：AQI 102 轻度污染（首要 PM10）  1234⚠️ 【公司·示例区】橙色大雾预警（↑ 黄色→橙色）发布时间：10-30 07:40内容：...</div></div></div></a><a class="pagination-related" href="/posts/6de062a0/" title="KOOK 语音欢迎插件排错：同一个分页假设，我犯了三次"><img class="cover" src="/posts/6de062a0/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-29</div><div class="info-item-2">KOOK 语音欢迎插件排错：同一个分页假设，我犯了三次</div></div><div class="info-2"><div class="info-item-1">我给 KOOK 写了一个语音欢迎插件：成员进语音频道，机器人自动加入，用 TTS 按昵称合成一句欢迎语，播完退出。 功能本身早就跑通了。真正耗掉一天的是另一件看起来更小的事：在文字频道里发 /语音欢迎试听，让它自己找到语音频道。 这一件事我改了四个版本，每次都觉得「这次肯定对了」。三次根因其实是同一个错误假设——以为 KOOK 的接口会返回我想要的那部分数据。   0. 三个坑，先给结果如果你只想要结论，这张表就够了：    坑 你看到的现象 真实原因 修于    /guild/view 的 channels 不含语音频道 文字频道解析正常，语音频道「一个都没有」 该字段只列文字频道，而代码只在它为空时才去查完整列表——它永远不空 v0.5.7   /channel/list 的 type 默认是 1 换用完整列表接口，结果还是「没有语音频道」 type 默认 1（文字），不传就只返回文字频道 v0.5.8   event.get_group_id() 给的是频道 ID 接口报 code=40000: guild_id 不存在或者你没有权限操作 KOOK 适配器把频道 ID 塞进...</div></div></div></a><a class="pagination-related" href="/posts/2a6616e1/" title="给 AstrBot 写一个英雄联盟赛事插件：数据源、瑞士轮和晋级图"><img class="cover" src="/posts/2a6616e1/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-02</div><div class="info-item-2">给 AstrBot 写一个英雄联盟赛事插件：数据源、瑞士轮和晋级图</div></div><div class="info-2"><div class="info-item-1">群里聊英雄联盟比赛，想查「今天有没有 LPL」「刚那场谁赢了」「淘汰赛对阵图呢」，得自己开 App 翻。AstrBot 市场里有 CS2、瓦罗兰特、F1、RoboMaster 的赛事插件，唯独没有 LoL 职业赛事——全量 3082 个插件里，带「英雄联盟」的 2 个都是海克斯大乱斗查询。 那就自己写一个：astrbot_plugin_lolmatch。从 v1.0.0 一路迭代到 v1.14.0，这篇讲三个部分：数据源怎么选、瑞士轮&#x2F;双败晋级图怎么画、踩过的接口与渲染坑。   一、数据源：先把官方、第三方都实测一遍写插件之前，我把能找到的 LoL 赛事数据源全测了一遍：    数据源 能给什么 鉴权 实测结论    scoregg（玩加赛事） 赛程、赛果、BO、逐局 KDA、经济、大小龙、推塔、每局 10 名选手 无 ✅ 全通，中文队名，LPL&#x2F;世界赛都有   PandaScore 赛程赛果（免费档）；逐局与选手统计要 400€&#x2F;月 API Key 免费 1000 请求&#x2F;小时，可做备用   Leaguepedia 全球赛事+逐局比分 无 ...</div></div></div></a><a class="pagination-related" href="/posts/7a3f9c2e/" title="AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘"><img class="cover" src="/posts/7a3f9c2e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-26</div><div class="info-item-2">AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘</div></div><div class="info-2"><div class="info-item-1">从在 NAS 上跑起第一个 AstrBot 容器，到陆续维护 7 个插件，中间踩的坑比预想多：QQ 官方机器人接口受限、SnowLuma 的容器权限缺一不可、插件配置保存后不重载、宿主渲染悄悄多塞 2.4MB 资源、桩测试全过真机却全错……这篇把部署、接入 QQ、插件开发与调试、发布流程整理成一份可复用的手册，下次开新插件直接照着走。   一、为什么选 AstrBot + SnowLumaQQ 官方机器人用了几个月，个人开发者能拿到的接口越来越少：好友私聊不可用、群聊受限、卡片消息在 TIM 上直接失效。想要一个能私聊、能发卡片、能接 QQ &#x2F; KOOK &#x2F; 微信多平台的「AI 群友」，最终落到两条腿：  SnowLuma 负责 QQ 接入（进程注入 + OneBot v11 协议）； AstrBot 负责对话、指令、插件和定时任务，插件用 Python 写，生态里已有几千个现成插件。  部署、插件开发和踩坑经验都沉淀在开源仓库 szjmhxd&#x2F;astrbot-deploy-dev，配套 AGENTS.md 方便后续让 AI Agent 按同一套约定...</div></div></div></a><a class="pagination-related" href="/posts/14f6182/" title="KOOK 机器人为什么读不到群友正在玩的游戏：一次 API 实测排查"><img class="cover" src="/posts/14f6182/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-30</div><div class="info-item-2">KOOK 机器人为什么读不到群友正在玩的游戏：一次 API 实测排查</div></div><div class="info-2"><div class="info-item-1">写 KOOK 语音欢迎插件的时候冒出一个想法：成员进语音频道，机器人合成欢迎语，如果能顺口带一句「他正在玩《英雄联盟》」，这个体验会比干巴巴的「欢迎 xxx」有意思得多。 于是我花了点时间确认这件事到底能不能做。结论是不能——但不是查一眼文档就下的判断。这篇记录完整的过程：文档怎么排除、客户端的「在玩」状态从哪来、以及最后怎么用实测把「读不到」这件事钉死。 如果你只是想拿结论：KOOK 开放平台不向机器人下发任何用户的「正在玩 &#x2F; 正在听」状态，也没有任何查询他人活动的接口。 客户端能看到，是因为客户端用的是用户身份加本地进程 hook，与 API 无关。   0. 先看清「能看见」是谁在报刚开始想这件事的时候，我先去看了 KOOK 客户端的实际表现：某个用户的个人资料卡上确实写着「正在玩 Warframe」。 但这句话不是服务器算出来的，是那台 PC 上的 KOOK 客户端报上去的。整条链路是： 123456789游戏进程启动   ↓KOOK 客户端（kmhook）扫描本机进程   ↓与官方游戏库比对（按 process_name 匹配）   ↓命中 → 用「当前登录...</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">个人博客 · 技术笔记</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">31</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">52</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">6</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">This is my Blog</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E7%9B%AE%E6%A0%87%E4%B8%8E%E5%8A%9F%E8%83%BD"><span class="toc-number">1.</span> <span class="toc-text">一、目标与功能</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%9E%B6%E6%9E%84%E4%B8%8E%E5%85%B3%E9%94%AE%E5%86%B3%E5%AE%9A"><span class="toc-number">2.</span> <span class="toc-text">二、架构与关键决定</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E4%B8%8A%E7%BA%BF%E4%B9%8B%E5%90%8E%E8%B8%A9%E7%9A%84%E5%9D%91"><span class="toc-number">3.</span> <span class="toc-text">三、上线之后踩的坑</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E6%AF%8F%E6%AC%A1%E6%B8%B2%E6%9F%93%E5%A4%9A%E4%BC%A0-2-4-MB"><span class="toc-number">3.1.</span> <span class="toc-text">1. 每次渲染多传 2.4 MB</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E5%B0%81%E9%9D%A2%E5%8F%AA%E5%89%A9%E4%B8%80%E6%9D%A1%EF%BC%9A%E4%B8%8D%E6%98%AF%E9%98%B2%E7%9B%97%E9%93%BE%EF%BC%8C%E6%98%AF%E8%AF%BB%E5%8F%96%E8%A2%AB%E6%88%AA%E6%96%AD"><span class="toc-number">3.2.</span> <span class="toc-text">2. 封面只剩一条：不是防盗链，是读取被截断</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E6%B7%B1%E8%89%B2%E4%B8%BB%E9%A2%98%E4%BB%8E%E7%AC%AC%E4%B8%80%E7%89%88%E8%B5%B7%E5%B0%B1%E6%B2%A1%E7%94%9F%E6%95%88"><span class="toc-number">3.3.</span> <span class="toc-text">3. 深色主题从第一版起就没生效</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-%E8%AF%84%E8%AE%BA%E6%8E%A5%E5%8F%A3-type-%E5%86%99%E6%AD%BB%E4%BA%86-1"><span class="toc-number">3.4.</span> <span class="toc-text">4. 评论接口 type 写死了 1</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#5-%E6%89%8B%E6%9C%BA%E5%88%86%E4%BA%AB%E5%8D%A1%E7%89%87%E8%AF%86%E5%88%AB%E5%A4%B1%E8%B4%A5"><span class="toc-number">3.5.</span> <span class="toc-text">5. 手机分享卡片识别失败</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#6-48-%E7%A7%92%E6%89%8D%E5%87%BA%E5%9B%BE%EF%BC%9A%E5%AE%BF%E4%B8%BB%E6%B8%B2%E6%9F%93%E6%B2%A1%E6%9C%89%E8%B6%85%E6%97%B6"><span class="toc-number">3.6.</span> <span class="toc-text">6. 48 秒才出图：宿主渲染没有超时</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#7-%E5%AE%A1%E6%A0%B8%E8%A6%81%E6%B1%82%EF%BC%9A%E4%B8%8D%E8%A6%81-logging-%E5%85%9C%E5%BA%95"><span class="toc-number">3.7.</span> <span class="toc-text">7. 审核要求：不要 logging 兜底</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E9%AA%8C%E8%AF%81%E4%B8%8E%E7%89%88%E6%9C%AC"><span class="toc-number">4.</span> <span class="toc-text">四、验证与版本</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E9%93%BE%E6%8E%A5"><span class="toc-number">5.</span> <span class="toc-text">五、链接</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%A6%81%E7%82%B9%E5%9B%9E%E9%A1%BE"><span class="toc-number">6.</span> <span class="toc-text">要点回顾</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"><img src="/posts/f92f42eb/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完"/></a><div class="content"><a class="title" href="/posts/f92f42eb/" title="Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完">Pokemon Sleep 自动加好友：用 ADB + OCR 把 85 个好友申请跑完</a><time datetime="2026-12-22T07:00:00.000Z" title="发表于 2026-12-22 15:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/0b915907/" title="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档"><img src="/posts/0b915907/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档"/></a><div class="content"><a class="title" href="/posts/0b915907/" title="musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档">musictidy：3121 首老歌的音乐库整理工具，从脏标签到一键归档</a><time datetime="2026-12-22T03:30:00.000Z" title="发表于 2026-12-22 11:30:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD"><img src="/posts/75e609ff/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="从 DVD 到 CD：把图案刻进一张音乐 CD"/></a><div class="content"><a class="title" href="/posts/75e609ff/" title="从 DVD 到 CD：把图案刻进一张音乐 CD">从 DVD 到 CD：把图案刻进一张音乐 CD</a><time datetime="2026-12-22T03:00:00.000Z" title="发表于 2026-12-22 11:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/8c57ebf9/" title="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记"><img src="/posts/8c57ebf9/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记"/></a><div class="content"><a class="title" href="/posts/8c57ebf9/" title="用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记">用普通 DVD 刻录机在光盘上画出图案：#107 读取计时标定法复现记</a><time datetime="2026-12-22T02:30:00.000Z" title="发表于 2026-12-22 10:30:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/b35707ea/" title="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘"><img src="/posts/b35707ea/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘"/></a><div class="content"><a class="title" href="/posts/b35707ea/" title="想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘">想在光盘上画图，第一步就卡住了：DiscImageStudio 标定失败复盘</a><time datetime="2026-12-22T02:00:00.000Z" title="发表于 2026-12-22 10:00:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script></div></body></html>
