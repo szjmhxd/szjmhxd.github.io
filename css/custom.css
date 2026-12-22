@@ -23,3 +23,33 @@ html[data-theme="dark"] #page-header:not(.not-top-img):not(.nav-fixed) > #nav {
   font-weight: 500;
   text-shadow: 0 1px 8px rgba(10, 18, 42, 0.7);
 }
+
+/* 头像：主题默认 2s 转一圈太快，放慢到 20s 一圈；悬停改为轻微放大，不再突然快转 */
+.avatar-img {
+  animation-duration: 20s;
+  box-shadow: 0 8px 24px rgba(22, 36, 74, 0.16);
+}
+
+.avatar-img img {
+  transition: filter 375ms ease-in 0.2s, transform 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.avatar-img img:hover {
+  transform: scale(1.06);
+}
+
+html[data-theme="dark"] .avatar-img {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .avatar-img {
+    animation: none;
+  }
+
+  .avatar-img img,
+  .avatar-img img:hover {
+    transition: none;
+    transform: none;
+  }
+}
