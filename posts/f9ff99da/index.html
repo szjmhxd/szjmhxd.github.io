@@ -1,0 +1,684 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="在无公网 IP 的飞牛 NAS 上用 Docker 部署 Umami 3.5，经 NPS 和 HTTPS 反向代理暴露统计脚本，并接入 Hexo 与回放&#x2F;热图。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/f9ff99da/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="在无公网 IP 的飞牛 NAS 上用 Docker 部署 Umami 3.5，经 NPS 和 HTTPS 反向代理暴露统计脚本，并接入 Hexo 与回放&#x2F;热图。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/f9ff99da/cover.svg">
+<meta property="article:published_time" content="2026-12-21T08:13:00.000Z">
+<meta property="article:modified_time" content="2026-12-22T11:20:00.000Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="Hexo">
+<meta property="article:tag" content="NPS">
+<meta property="article:tag" content="Umami">
+<meta property="article:tag" content="飞牛fnOS">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://szjmhxd.github.io/img/blog-cover.webp"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入",
+  "url": "https://szjmhxd.github.io/posts/f9ff99da/",
+  "image": "https://szjmhxd.github.io/posts/f9ff99da/cover.svg",
+  "datePublished": "2026-12-21T08:13:00.000Z",
+  "dateModified": "2026-12-22T11:20:00.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/f9ff99da/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.css" media="print" onload="this.media='all'"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.min.css" media="print" onload="this.media='all'"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          const mediaQueryDark = window.matchMedia('(prefers-color-scheme: dark)')
+          const mediaQueryLight = window.matchMedia('(prefers-color-scheme: light)')
+
+          if (theme === undefined) {
+            if (mediaQueryLight.matches) activateLightMode()
+            else if (mediaQueryDark.matches) activateDarkMode()
+            else {
+              const hour = new Date().getHours()
+              const start = 6
+              const end = 18
+              const isNight =
+                start < end
+                    ? hour < start || hour >= end
+                    : hour >= start || hour < end
+              isNight ? activateDarkMode() : activateLightMode()
+            }
+            mediaQueryDark.addEventListener('change', e => {
+              if (saveToLocal.get('theme') === undefined) {
+                e.matches ? activateDarkMode() : activateLightMode()
+              }
+            })
+          } else {
+            theme === 'light' ? activateLightMode() : activateDarkMode()
+          }
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.json","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '天',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: {"limitCount":150,"languages":{"author":"作者: 十早九木","link":"链接: ","source":"来源: 十早九木のBlog","info":"著作权归作者所有。商业转载请联系作者获得授权，非商业转载请注明出处。"}},
+  lightbox: 'fancybox',
+  Snackbar: {"chs_to_cht":"已切换为繁体中文","cht_to_chs":"已切换为简体中文","day_to_night":"已切换为深色模式","night_to_day":"已切换为浅色模式","bgLight":"#49b1f5","bgDark":"#1f1f1f","position":"bottom-left"},
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: true,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: true
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><meta name="keywords" content="十早九木,Hexo,Butterfly,技术博客,NAS,Docker,自托管,踩坑笔记,前端开发"><link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png"><link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16x16.png"><link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">41</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">72</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg fixed" id="page-header" style="background-image: url(/posts/f9ff99da/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-21T08:13:00.000Z" title="发表于 2026-12-21 16:13:00">2026-12-21</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-22T11:20:00.000Z" title="更新于 2026-12-22 19:20:00">2026-12-22</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E9%83%A8%E7%BD%B2%E8%BF%90%E7%BB%B4/">部署运维</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-wordcount"><i class="far fa-file-word fa-fw post-meta-icon"></i><span class="post-meta-label">总字数:</span><span class="word-count">1.5k</span><span class="post-meta-separator">|</span><i class="far fa-clock fa-fw post-meta-icon"></i><span class="post-meta-label">阅读时长:</span><span>5分钟</span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><div id="post-outdate-notice" data="{&quot;limitDay&quot;:365,&quot;messagePrev&quot;:&quot;本文距上次更新已过去&quot;,&quot;messageNext&quot;:&quot;天，部分内容可能已经过时，请留意版本变化。&quot;,&quot;postUpdate&quot;:&quot;2026-12-22 19:20:00&quot;}" hidden></div><p>博客陆续写起来之后，想知道每篇文章到底有没有人看、访客从哪里来、在页面上点了什么。第三方统计要么收费、要么把数据交给别人，于是决定在飞牛 NAS 上自托管一套 <strong>Umami</strong>：一个实例管理多个站点、默认不使用 Cookie、有简体中文，资源占用也不高。</p>
+<span id="more"></span>
+
+<h2 id="一、选型：为什么是-Umami"><a href="#一、选型：为什么是-Umami" class="headerlink" title="一、选型：为什么是 Umami"></a>一、选型：为什么是 Umami</h2><p>对比了 Umami、Rybbit、Plausible CE 等能自托管、支持多站点的项目，最后选 Umami 主要看三点：</p>
+<ul>
+<li><strong>轻量</strong>：Node.js + PostgreSQL，单实例约 0.5GB 内存即可运行；</li>
+<li><strong>功能够用</strong>：多站点、团队、实时数据、事件，v3 还加入了会话回放和热图；</li>
+<li><strong>部署简单</strong>：官方 Docker 镜像 + 一个数据库容器就能跑。</li>
+</ul>
+<p>要注意版本差异：<strong>Umami 从 v3 起移除了 MySQL 支持，只接受 PostgreSQL</strong>。NAS 上虽然已有 MySQL 8，也有系统自带的 PostgreSQL，但系统库不适合让第三方应用共用，所以仍然给 Umami 单独起一个 <code>postgres:16-alpine</code> 容器，只走内部网络、不占宿主机端口。</p>
+<h2 id="二、部署：先让小管家挑端口"><a href="#二、部署：先让小管家挑端口" class="headerlink" title="二、部署：先让小管家挑端口"></a>二、部署：先让小管家挑端口</h2><p>因为 NAS 没有公网 IP，统计服务最终要通过 NPS 暴露给公网访客的浏览器。部署前先用飞牛小管家查了一遍端口占用，选了一个不在临时端口段里的空闲端口 <code>8631</code>。</p>
+<p>数据目录放在 <code>/vol1/1000/docker/umami/</code>，先建数据库目录并授权（postgres 镜像内用户 uid 是 70）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">mkdir</span> -p /vol1/1000/docker/umami/db</span><br><span class="line"><span class="built_in">chown</span> -R 70:70 /vol1/1000/docker/umami/db</span><br></pre></td></tr></table></figure>
+
+<p><code>docker-compose.yml</code> 的大致结构：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br><span class="line">28</span><br><span class="line">29</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">services:</span></span><br><span class="line">  <span class="attr">umami:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">ghcr.nju.edu.cn/umami-software/umami:3.5.1</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">umami</span></span><br><span class="line">    <span class="attr">init:</span> <span class="literal">true</span></span><br><span class="line">    <span class="attr">restart:</span> <span class="string">unless-stopped</span></span><br><span class="line">    <span class="attr">ports:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">&quot;8631:3000&quot;</span></span><br><span class="line">    <span class="attr">environment:</span></span><br><span class="line">      <span class="attr">DATABASE_URL:</span> <span class="string">postgresql://umami:$&#123;UMAMI_DB_PASSWORD&#125;@umami-db:5432/umami</span></span><br><span class="line">    <span class="attr">depends_on:</span></span><br><span class="line">      <span class="attr">umami-db:</span></span><br><span class="line">        <span class="attr">condition:</span> <span class="string">service_healthy</span></span><br><span class="line"></span><br><span class="line">  <span class="attr">umami-db:</span></span><br><span class="line">    <span class="attr">image:</span> <span class="string">docker.1ms.run/library/postgres:16-alpine</span></span><br><span class="line">    <span class="attr">container_name:</span> <span class="string">umami-db</span></span><br><span class="line">    <span class="attr">restart:</span> <span class="string">unless-stopped</span></span><br><span class="line">    <span class="attr">environment:</span></span><br><span class="line">      <span class="attr">POSTGRES_DB:</span> <span class="string">umami</span></span><br><span class="line">      <span class="attr">POSTGRES_USER:</span> <span class="string">umami</span></span><br><span class="line">      <span class="attr">POSTGRES_PASSWORD:</span> <span class="string">$&#123;UMAMI_DB_PASSWORD&#125;</span></span><br><span class="line">    <span class="attr">volumes:</span></span><br><span class="line">      <span class="bullet">-</span> <span class="string">./db:/var/lib/postgresql/data</span></span><br><span class="line">    <span class="attr">healthcheck:</span></span><br><span class="line">      <span class="attr">test:</span> [<span class="string">&quot;CMD-SHELL&quot;</span>, <span class="string">&quot;pg_isready -U umami -d umami&quot;</span>]</span><br><span class="line">      <span class="attr">interval:</span> <span class="string">10s</span></span><br><span class="line">      <span class="attr">timeout:</span> <span class="string">5s</span></span><br><span class="line">      <span class="attr">retries:</span> <span class="number">5</span></span><br></pre></td></tr></table></figure>
+
+<blockquote>
+<p>实际密码放在 <code>.env</code> 或 compose 变量里，不要提交到 Git。</p>
+</blockquote>
+<p>拉镜像时遇到 <code>ghcr.io</code> 连接反复重试、最后超时，换成国内镜像源后正常：Umami 用南大镜像 <code>ghcr.nju.edu.cn</code>，Postgres 用 <code>docker.1ms.run</code>。</p>
+<p>启动后访问 <code>http://&lt;NAS-IP&gt;:8631</code>，默认账号 <code>admin</code> &#x2F; 密码 <code>umami</code>，首次登录会强制改密码。登录后在右上角设置里把语言改成「简体中文」、时区改成 <code>Asia/Shanghai</code>。</p>
+<h2 id="三、NPS-穿透：TCP-隧道踩的两个坑"><a href="#三、NPS-穿透：TCP-隧道踩的两个坑" class="headerlink" title="三、NPS 穿透：TCP 隧道踩的两个坑"></a>三、NPS 穿透：TCP 隧道踩的两个坑</h2><p>博客是 HTTPS，浏览器会拦截 HTTP 脚本，所以统计服务最终得走 HTTPS 域名。链路是：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">访客浏览器 → HTTPS 域名 → 公网服务器反向代理 → 本机 NPS 端口 → NPC → NAS:8631</span><br></pre></td></tr></table></figure>
+
+<p>NPS 里只需要建 <strong>TCP 隧道</strong>，不需要 UDP，因为脚本加载和上报都走 HTTP&#x2F;TCP。</p>
+<h3 id="坑-1：目标地址只写端口"><a href="#坑-1：目标地址只写端口" class="headerlink" title="坑 1：目标地址只写端口"></a>坑 1：目标地址只写端口</h3><p>NPS 隧道目标地址一开始只填了 <code>8631</code>，NPS 会把它当成 <code>127.0.0.1:8631</code>，也就是 <strong>NPC 自己容器里的回环地址</strong>，并不是 NAS 宿主机。改成局域网地址 <code>192.168.x.x:8631</code>（或 NAS 的 Tailscale IP）后才行。</p>
+<h3 id="坑-2：NPC-客户端离线"><a href="#坑-2：NPC-客户端离线" class="headerlink" title="坑 2：NPC 客户端离线"></a>坑 2：NPC 客户端离线</h3><p>改完端口仍然 502&#x2F;空响应，用 curl 验证：</p>
+<ul>
+<li>直连 NAS <code>8631/api/heartbeat</code> → <code>{&quot;ok&quot;:true}</code>，Umami 正常；</li>
+<li>走公网 NPS 端口 → TCP 能握手，但 HTTP 直接 <code>Empty reply from server</code>。</li>
+</ul>
+<p>回 NPS 后台一看，客户端状态全是<strong>离线</strong>。原因是改了 NPC 的 Docker 配置后忘了重启容器。重启 NPC 后，公网隧道的 <code>/api/heartbeat</code> 立刻返回 <code>{&quot;ok&quot;:true}</code>，<code>script.js</code> 和 <code>recorder.js</code> 也都 200。</p>
+<h2 id="四、公网服务器加-HTTPS"><a href="#四、公网服务器加-HTTPS" class="headerlink" title="四、公网服务器加 HTTPS"></a>四、公网服务器加 HTTPS</h2><p>在公网服务器上用 Caddy 反代到本机 NPS 端口，自动申请和续期证书：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">umami.example.com &#123;</span><br><span class="line">    reverse_proxy 127.0.0.1:18631</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<p>如果用 Nginx，则是监听 443、配置 <code>ssl_certificate</code>，再 <code>proxy_pass http://127.0.0.1:18631;</code>。</p>
+<p>验证：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">curl https://umami.example.com/api/heartbeat</span><br><span class="line"><span class="comment"># &#123;&quot;ok&quot;:true&#125;</span></span><br><span class="line">curl -I https://umami.example.com/script.js</span><br><span class="line"><span class="comment"># HTTP/2 200</span></span><br></pre></td></tr></table></figure>
+
+<h2 id="五、接入-Hexo"><a href="#五、接入-Hexo" class="headerlink" title="五、接入 Hexo"></a>五、接入 Hexo</h2><p>在 Umami 后台「网站 → 添加网站」，域名只填主机名，不要带 <code>https://</code> 和路径。保存后在站点编辑页的「跟踪代码」里拿到：</p>
+<figure class="highlight html"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">script</span> <span class="attr">defer</span> <span class="attr">src</span>=<span class="string">&quot;https://umami.example.com/script.js&quot;</span> <span class="attr">data-website-id</span>=<span class="string">&quot;你的-website-id&quot;</span>&gt;</span><span class="tag">&lt;/<span class="name">script</span>&gt;</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="注入方式：用-Hexo-injector"><a href="#注入方式：用-Hexo-injector" class="headerlink" title="注入方式：用 Hexo injector"></a>注入方式：用 Hexo injector</h3><p>不想改主题模板（升级主题会被覆盖），在 Hexo 根目录新建 <code>scripts/inject-umami.js</code>，把脚本注入到每个页面的 <code>head_end</code>：</p>
+<figure class="highlight js"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">hexo.<span class="property">extend</span>.<span class="property">injector</span>.<span class="title function_">register</span>(<span class="string">&#x27;head_end&#x27;</span>, <span class="string">`</span></span><br><span class="line"><span class="string">&lt;script defer src=&quot;https://umami.example.com/script.js&quot; data-website-id=&quot;你的-website-id&quot;&gt;&lt;/script&gt;</span></span><br><span class="line"><span class="string">&lt;script defer src=&quot;https://umami.example.com/recorder.js&quot; data-website-id=&quot;你的-website-id&quot;&gt;&lt;/script&gt;</span></span><br><span class="line"><span class="string">`</span>);</span><br></pre></td></tr></table></figure>
+
+<p>重新 <code>hexo generate</code> 并部署后，打开博客源码能看到两段 script，Umami 后台的实时访客里出现自己的访问记录就说明通了。</p>
+<h3 id="回放与热图"><a href="#回放与热图" class="headerlink" title="回放与热图"></a>回放与热图</h3><ul>
+<li><strong>回放（Replay）</strong>：记录单个访客的操作过程，适合排查「用户为什么在这个页面走了」；</li>
+<li><strong>热图（Heatmap）</strong>：汇总大量访客的点击和滚动深度，适合优化首页排版和按钮位置。</li>
+</ul>
+<p>两者都是 v3 的功能，自托管版免费。启用方式：后台编辑网站 → 「Replays &amp; Heatmaps」打开开关，同时确保页面加载了 <code>recorder.js</code>。数据量比普通 PV 大，注意站点保留天数设置。</p>
+<h2 id="六、复盘"><a href="#六、复盘" class="headerlink" title="六、复盘"></a>六、复盘</h2><p>这次部署本身不复杂，真正耗时间的是两处网络问题：</p>
+<table>
+<thead>
+<tr>
+<th>现象</th>
+<th>根因</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>公网端口 TCP 通但 HTTP 空响应</td>
+<td>NPC 客户端离线</td>
+<td>重启 NPC 容器，确认 NPS 里客户端在线</td>
+</tr>
+<tr>
+<td>改了目标地址仍不通</td>
+<td>目标只写端口，被解析成容器自身 127.0.0.1</td>
+<td>填 NAS 局域网 IP 或 Tailscale IP</td>
+</tr>
+<tr>
+<td>博客 HTTPS 页面统计脚本被拦截</td>
+<td>脚本地址是 HTTP 或 IP</td>
+<td>公网服务器做 HTTPS 反代，脚本用 HTTPS 域名</td>
+</tr>
+<tr>
+<td>拉 <code>ghcr.io</code> 镜像超时</td>
+<td>网络到 GitHub 容器仓库不稳定</td>
+<td>换国内镜像源</td>
+</tr>
+</tbody></table>
+<p>现在多个站点可以共用这套 Umami，新站只要在后台加一个网站、页面里换一个 <code>data-website-id</code> 即可。</p>
+<h2 id="参考"><a href="#参考" class="headerlink" title="参考"></a>参考</h2><ul>
+<li>Umami：<a target="_blank" rel="noopener" href="https://github.com/umami-software/umami">https://github.com/umami-software/umami</a></li>
+<li>飞牛小管家（端口管理）：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/fnos-port-manager">https://github.com/szjmhxd/fnos-port-manager</a></li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/f9ff99da/">https://szjmhxd.github.io/posts/f9ff99da/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Docker/">Docker</a><a class="post-meta__tags" href="/tags/Hexo/">Hexo</a><a class="post-meta__tags" href="/tags/%E9%A3%9E%E7%89%9BfnOS/">飞牛fnOS</a><a class="post-meta__tags" href="/tags/Umami/">Umami</a><a class="post-meta__tags" href="/tags/NPS/">NPS</a></div><div class="post-share"><div class="social-share" data-image="/posts/f9ff99da/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/fa5857ce/" title="MediaShelf：把混乱的本地影视库整理成刮削器认得的结构"><img class="cover" src="/posts/fa5857ce/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">MediaShelf：把混乱的本地影视库整理成刮削器认得的结构</div></div><div class="info-2"><div class="info-item-1">用 Python + PySide6 写的 Windows 影视库整理工具：基于 TMDB 识别电影、剧集、综艺，自动改名归档并生成 nfo 与海报，附 2000+ 文件整理实测。</div></div></div></a><a class="pagination-related" href="/posts/09b2c0e3/" title="ok-ap 自动小游戏：奇波好伙伴连连看识别与求解"><img class="cover" src="/posts/09b2c0e3/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">ok-ap 自动小游戏：奇波好伙伴连连看识别与求解</div></div><div class="info-2"><div class="info-item-1">给 ok-ap 写的连连看自动玩法：几何 + OCR 双确认防误触发，底板推算蜂窝格点，模板分类图案，≤2 折连通求解并分批点击。</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/7a3f9c2e/" title="AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘"><img class="cover" src="/posts/7a3f9c2e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-16</div><div class="info-item-2">AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘</div></div><div class="info-2"><div class="info-item-1">在 NAS 上用 Docker 部署 AstrBot、通过 SnowLuma 接入 QQ，并把插件从模板、配置、渲染、调试到发布串成一套可复用流程；附 20 多条实战踩坑清单与 AGENTS.md 约定。</div></div></div></a><a class="pagination-related" href="/posts/b7f3c9d2/" title="从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署"><img class="cover" src="/posts/b7f3c9d2/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-01</div><div class="info-item-2">从 git push 到自动上线：Actions 构建镜像 + 私有 GHCR + watchtower 全自动部署</div></div><div class="info-2"><div class="info-item-1">个人项目自动发布流水线：git push 后 GitHub Actions 构建私有 GHCR 镜像，watchtower 定时拉新重启，含凭据配置、compose 校验和挂载路径等踩坑。</div></div></div></a><a class="pagination-related" href="/posts/a4aa3bb4/" title="用 Docker 部署 RustDesk 服务器与 Web 管理后台"><img class="cover" src="/posts/a4aa3bb4/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2025-12-23</div><div class="info-item-2">用 Docker 部署 RustDesk 服务器与 Web 管理后台</div></div><div class="info-2"><div class="info-item-1">用 Docker Compose 自建 RustDesk 中继服务器和 RustDesk-API 管理后台：双容器配置、客户端连接、默认密码修改与数据备份。</div></div></div></a><a class="pagination-related" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"><img class="cover" src="/posts/52dd0173/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-22</div><div class="info-item-2">飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%</div></div><div class="info-2"><div class="info-item-1">一次系统化的 fnOS 体检：定位 NPS 客户端异常占用、清理回收站、收敛公网隧道与数据库账号、修复网卡协商到千兆，记录可复用的巡检命令。</div></div></div></a><a class="pagination-related" href="/posts/4b2bdae9/" title="我给自己博客写了一套封面生成规则：630×487 的封面是怎么算出来的"><img class="cover" src="/posts/4b2bdae9/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-22</div><div class="info-item-2">我给自己博客写了一套封面生成规则：630×487 的封面是怎么算出来的</div></div><div class="info-2"><div class="info-item-1">Hexo Butterfly 博客封面与横幅设计规范：630×487 封面和 1600×400 横幅的裁切安全区、图标分工、配色公式与可复用 SVG 生成流程。</div></div></div></a><a class="pagination-related" href="/posts/d7309f33/" title="从写 md 到上线：这个博客的完整工作流"><img class="cover" src="/posts/d7309f33/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-23</div><div class="info-item-2">从写 md 到上线：这个博客的完整工作流</div></div><div class="info-2"><div class="info-item-1">这个博客的写作与发布工作流：四个仓库的职责、front matter 字段填法、配图规范、封面横幅生成命令与发布后验收清单。</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">软件工程师 · 记录 NAS、Docker 与自托管的折腾日常</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">41</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">72</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>访问 GitHub</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到十早九木的技术笔记：NAS、Docker、自托管与前端折腾，踩过的坑都写在这里。</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E9%80%89%E5%9E%8B%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E6%98%AF-Umami"><span class="toc-number">1.</span> <span class="toc-text">一、选型：为什么是 Umami</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E9%83%A8%E7%BD%B2%EF%BC%9A%E5%85%88%E8%AE%A9%E5%B0%8F%E7%AE%A1%E5%AE%B6%E6%8C%91%E7%AB%AF%E5%8F%A3"><span class="toc-number">2.</span> <span class="toc-text">二、部署：先让小管家挑端口</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81NPS-%E7%A9%BF%E9%80%8F%EF%BC%9ATCP-%E9%9A%A7%E9%81%93%E8%B8%A9%E7%9A%84%E4%B8%A4%E4%B8%AA%E5%9D%91"><span class="toc-number">3.</span> <span class="toc-text">三、NPS 穿透：TCP 隧道踩的两个坑</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-1%EF%BC%9A%E7%9B%AE%E6%A0%87%E5%9C%B0%E5%9D%80%E5%8F%AA%E5%86%99%E7%AB%AF%E5%8F%A3"><span class="toc-number">3.1.</span> <span class="toc-text">坑 1：目标地址只写端口</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-2%EF%BC%9ANPC-%E5%AE%A2%E6%88%B7%E7%AB%AF%E7%A6%BB%E7%BA%BF"><span class="toc-number">3.2.</span> <span class="toc-text">坑 2：NPC 客户端离线</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E5%85%AC%E7%BD%91%E6%9C%8D%E5%8A%A1%E5%99%A8%E5%8A%A0-HTTPS"><span class="toc-number">4.</span> <span class="toc-text">四、公网服务器加 HTTPS</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E6%8E%A5%E5%85%A5-Hexo"><span class="toc-number">5.</span> <span class="toc-text">五、接入 Hexo</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B3%A8%E5%85%A5%E6%96%B9%E5%BC%8F%EF%BC%9A%E7%94%A8-Hexo-injector"><span class="toc-number">5.1.</span> <span class="toc-text">注入方式：用 Hexo injector</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%9E%E6%94%BE%E4%B8%8E%E7%83%AD%E5%9B%BE"><span class="toc-number">5.2.</span> <span class="toc-text">回放与热图</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E5%A4%8D%E7%9B%98"><span class="toc-number">6.</span> <span class="toc-text">六、复盘</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%82%E8%80%83"><span class="toc-number">7.</span> <span class="toc-text">参考</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"><img src="/posts/b2fccd53/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"/></a><div class="content"><a class="title" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署">嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署</a><time datetime="2026-12-22T10:44:00.000Z" title="发表于 2026-12-22 18:44:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/5ce75be7/" title="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库"><img src="/posts/5ce75be7/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库"/></a><div class="content"><a class="title" href="/posts/5ce75be7/" title="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库">自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库</a><time datetime="2026-12-22T10:35:00.000Z" title="发表于 2026-12-22 18:35:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"><img src="/posts/32c88868/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"/></a><div class="content"><a class="title" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别">Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别</a><time datetime="2026-12-22T09:00:00.000Z" title="发表于 2026-12-22 17:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/ffb8541e/" title="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断"><img src="/posts/ffb8541e/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断"/></a><div class="content"><a class="title" href="/posts/ffb8541e/" title="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断">ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断</a><time datetime="2026-12-22T08:20:00.000Z" title="发表于 2026-12-22 16:20:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"><img src="/posts/52dd0173/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"/></a><div class="content"><a class="title" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%">飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%</a><time datetime="2026-12-22T08:11:00.000Z" title="发表于 2026-12-22 16:11:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><script src="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/instant.page@5.2.0/instantpage.min.js" type="module"></script><script src="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.js"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章…" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.0"></script></div></div></body></html>

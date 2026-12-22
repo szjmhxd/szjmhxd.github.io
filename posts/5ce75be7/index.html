@@ -1,0 +1,702 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="不依赖第三方图床和 Bot，自建一个带管理后台的 Webhook 接收服务：会话级 Token、动态签名、IP 白名单、MySQL 落库，并用青龙脚本检查每日奖励。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/5ce75be7/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="不依赖第三方图床和 Bot，自建一个带管理后台的 Webhook 接收服务：会话级 Token、动态签名、IP 白名单、MySQL 落库，并用青龙脚本检查每日奖励。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/5ce75be7/cover.svg">
+<meta property="article:published_time" content="2026-12-22T10:35:00.000Z">
+<meta property="article:modified_time" content="2026-12-22T11:20:00.000Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="BetterGI">
+<meta property="article:tag" content="Docker">
+<meta property="article:tag" content="FastAPI">
+<meta property="article:tag" content="Webhook">
+<meta property="article:tag" content="青龙">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://szjmhxd.github.io/img/blog-cover.webp"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库",
+  "url": "https://szjmhxd.github.io/posts/5ce75be7/",
+  "image": "https://szjmhxd.github.io/posts/5ce75be7/cover.svg",
+  "datePublished": "2026-12-22T10:35:00.000Z",
+  "dateModified": "2026-12-22T11:20:00.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/5ce75be7/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.css" media="print" onload="this.media='all'"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.min.css" media="print" onload="this.media='all'"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          const mediaQueryDark = window.matchMedia('(prefers-color-scheme: dark)')
+          const mediaQueryLight = window.matchMedia('(prefers-color-scheme: light)')
+
+          if (theme === undefined) {
+            if (mediaQueryLight.matches) activateLightMode()
+            else if (mediaQueryDark.matches) activateDarkMode()
+            else {
+              const hour = new Date().getHours()
+              const start = 6
+              const end = 18
+              const isNight =
+                start < end
+                    ? hour < start || hour >= end
+                    : hour >= start || hour < end
+              isNight ? activateDarkMode() : activateLightMode()
+            }
+            mediaQueryDark.addEventListener('change', e => {
+              if (saveToLocal.get('theme') === undefined) {
+                e.matches ? activateDarkMode() : activateLightMode()
+              }
+            })
+          } else {
+            theme === 'light' ? activateLightMode() : activateDarkMode()
+          }
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.json","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '天',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: {"limitCount":150,"languages":{"author":"作者: 十早九木","link":"链接: ","source":"来源: 十早九木のBlog","info":"著作权归作者所有。商业转载请联系作者获得授权，非商业转载请注明出处。"}},
+  lightbox: 'fancybox',
+  Snackbar: {"chs_to_cht":"已切换为繁体中文","cht_to_chs":"已切换为简体中文","day_to_night":"已切换为深色模式","night_to_day":"已切换为浅色模式","bgLight":"#49b1f5","bgDark":"#1f1f1f","position":"bottom-left"},
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: true,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: true
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><meta name="keywords" content="十早九木,Hexo,Butterfly,技术博客,NAS,Docker,自托管,踩坑笔记,前端开发"><link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png"><link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16x16.png"><link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">41</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">72</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg fixed" id="page-header" style="background-image: url(/posts/5ce75be7/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-22T10:35:00.000Z" title="发表于 2026-12-22 18:35:00">2026-12-22</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-22T11:20:00.000Z" title="更新于 2026-12-22 19:20:00">2026-12-22</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E8%87%AA%E5%8A%A8%E5%8C%96/">自动化</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-wordcount"><i class="far fa-file-word fa-fw post-meta-icon"></i><span class="post-meta-label">总字数:</span><span class="word-count">1.9k</span><span class="post-meta-separator">|</span><i class="far fa-clock fa-fw post-meta-icon"></i><span class="post-meta-label">阅读时长:</span><span>6分钟</span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><div id="post-outdate-notice" data="{&quot;limitDay&quot;:365,&quot;messagePrev&quot;:&quot;本文距上次更新已过去&quot;,&quot;messageNext&quot;:&quot;天，部分内容可能已经过时，请留意版本变化。&quot;,&quot;postUpdate&quot;:&quot;2026-12-22 19:20:00&quot;}" hidden></div><p>之前的每日奖励检查靠 BetterGI 往聊天机器人或第三方接口推送消息，再在青龙里拉记录判断「今天是否已领取」。链路一长就不可控：第三方接口会限流、消息里带 base64 截图很难在日志里看、Token 也散落在各处。索性自己写了一个 <strong>Webhook Hub</strong>：所有来源统一往一个地址推，服务负责鉴权、落库、后台查看和只读查询。</p>
+<span id="more"></span>
+
+<h2 id="一、设计目标"><a href="#一、设计目标" class="headerlink" title="一、设计目标"></a>一、设计目标</h2><ul>
+<li><strong>一个服务接所有来源</strong>：任意 JSON、表单或纯文本 body 原样保存；</li>
+<li><strong>会话隔离</strong>：每个来源（<code>slug</code>）独立配置 Token 校验、IP 黑白名单、保留天数、关键字段；</li>
+<li><strong>不把敏感信息写死在代码里</strong>：Token 可在后台生成&#x2F;轮换，动态 Token 按天变化；</li>
+<li><strong>可视化</strong>：Web 后台看消息、看内嵌图片、筛选、删除、清理过期数据；</li>
+<li><strong>可给青龙读</strong>：提供只读 API，也支持只读 MySQL 账号直连。</li>
+</ul>
+<p>技术栈很轻：FastAPI + MySQL + Jinja2 模板，镜像由 GitHub Actions 推到 GHCR，NAS 上用 Docker Compose 跑，watchtower 自动更新。</p>
+<h2 id="二、接口设计"><a href="#二、接口设计" class="headerlink" title="二、接口设计"></a>二、接口设计</h2><h3 id="接收端"><a href="#接收端" class="headerlink" title="接收端"></a>接收端</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">POST /hook/&lt;slug&gt;</span><br><span class="line">POST /hook/&lt;slug&gt;/&lt;token&gt;</span><br></pre></td></tr></table></figure>
+
+<p>Token 可以放在 URL 路径，也可以放在 <code>X-Webhook-Token</code> 请求头，每个会话可分别允许。校验模式有三种：</p>
+<ol>
+<li><strong>关闭</strong>：只允许白名单 IP 使用；</li>
+<li><strong>静态</strong>：后台生成至少 32 位随机串，可随时轮换；</li>
+<li><strong>动态</strong>：默认 <code>HMAC-SHA256(key=UTC+8 日期 YYYYMMDD, msg=&lt;slug&gt;)</code> 取小写十六进制前 32 位，每天 00:00（Asia&#x2F;Shanghai）自动换；明文、时区、日期粒度、算法、输出长度和容错窗口都能按会话单独调。</li>
+</ol>
+<p>IP 黑白名单支持单 IP 和 CIDR，黑名单优先拒绝；客户端 IP 默认取 <code>X-Forwarded-For</code> 第一跳 &#x2F; <code>X-Real-IP</code> &#x2F; TCP 直连地址。body 超过大小上限返回 413，写库失败返回 5xx。</p>
+<h3 id="只读查询-API"><a href="#只读查询-API" class="headerlink" title="只读查询 API"></a>只读查询 API</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">GET /api/messages</span><br></pre></td></tr></table></figure>
+
+<p>供青龙脚本使用，鉴权支持两种：</p>
+<ul>
+<li>全局 <code>READ_API_TOKEN</code>：可查所有会话；</li>
+<li>会话级独立 Token：只能查带 <code>source=&lt;该会话&gt;</code> 的请求，适合发给不同脚本。</li>
+</ul>
+<h3 id="健康检查"><a href="#健康检查" class="headerlink" title="健康检查"></a>健康检查</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">GET /api/health → &#123;&quot;ok&quot;:true,&quot;version&quot;:&quot;&lt;短commit&gt;&quot;,&quot;db&quot;:true&#125;</span><br></pre></td></tr></table></figure>
+
+<p>版本号在构建时通过 <code>BUILD_VERSION</code> 注入，更新后一眼能看出新镜像有没有生效。</p>
+<h2 id="三、管理后台"><a href="#三、管理后台" class="headerlink" title="三、管理后台"></a>三、管理后台</h2><p>访问 <code>/admin</code>，账号密码登录，带 CSRF 保护。主要功能：</p>
+<ul>
+<li><strong>消息列表</strong>：分页、按来源&#x2F;时间&#x2F;关键字筛选，支持「今天 4 点后」这类快捷区间；</li>
+<li><strong>自动刷新</strong>：5 秒 &#x2F; 10 秒 &#x2F; 30 秒 &#x2F; 1 分钟 &#x2F; 5 分钟可调，偏好存在浏览器本地，编辑筛选或标签页不可见时自动暂停；</li>
+<li><strong>内嵌图片</strong>：JSON 里 <code>data:image/...;base64</code> 或裸 base64 的 JPEG&#x2F;PNG&#x2F;GIF&#x2F;WEBP（如 BetterGI 的 <code>screenshot</code> 字段）自动渲染缩略图和原图，原始内容中省略 base64，避免数据库和页面被长字符串拖垮；</li>
+<li><strong>关键字段</strong>：每个会话配置逗号分隔的字段路径（支持 <code>data.title</code> 点路径），列表和详情中突出显示；</li>
+<li><strong>会话管理</strong>：新增&#x2F;编辑&#x2F;停用&#x2F;删除，Token 脱敏展示，动态 Token 有倒计时；</li>
+<li><strong>过期清理</strong>：每个会话可设保留 1~3650 天或永久，后台每小时检查一次，也可手动触发；</li>
+<li><strong>日志脱敏</strong>：访问日志里 <code>/hook/&lt;slug&gt;/&lt;token&gt;</code> 的 token 显示为 <code>***</code>，静态 Token 不明文回显。</li>
+</ul>
+<h2 id="四、会话定时任务与通知"><a href="#四、会话定时任务与通知" class="headerlink" title="四、会话定时任务与通知"></a>四、会话定时任务与通知</h2><p>Webhook Hub 本身还带了一个轻量任务引擎：每个会话可以建多条定时任务，每条任务支持：</p>
+<ul>
+<li>多行 5 段 cron（按 Asia&#x2F;Shanghai 解释，同一分钟只触发一次）；</li>
+<li>查询范围：今日业务日界起 &#x2F; 最近 N 小时 &#x2F; 全部历史；</li>
+<li>判断条件：内容包含、JSON 字段等于&#x2F;包含，全部&#x2F;任一满足，兼容 <code>\uXXXX</code> 转义中文；</li>
+<li>通知时机：符合条件时通知 &#x2F; 不符合时通知；</li>
+<li>通知渠道：Webhook（POST JSON 或 GET，自定义头和 body 模板）、WebSocket、邮箱（任务内独立 SMTP）、PushPlus、XXTUI；</li>
+<li>每条任务可「立即运行」和「测试通知」，列表记录最近运行状态。</li>
+</ul>
+<p>不过实际签到检查我还是更习惯放在青龙里跑，复用青龙的日志、环境变量和随机延迟。</p>
+<h2 id="五、接入-BetterGI-与青龙"><a href="#五、接入-BetterGI-与青龙" class="headerlink" title="五、接入 BetterGI 与青龙"></a>五、接入 BetterGI 与青龙</h2><h3 id="BetterGI-推送"><a href="#BetterGI-推送" class="headerlink" title="BetterGI 推送"></a>BetterGI 推送</h3><p>在 BetterGI 的脚本&#x2F;通知配置里填：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">http://&lt;NAS-IP&gt;:8787/hook/bettergi/&lt;token&gt;</span><br></pre></td></tr></table></figure>
+
+<p>会话标识用 <code>bettergi</code>，消息里包含每日奖励结果和截图。Webhook Hub 把原始 JSON 存库，后台自动把 <code>screenshot</code> 里的 base64 渲染成图片，排查时直接看。</p>
+<h3 id="青龙每日奖励检查"><a href="#青龙每日奖励检查" class="headerlink" title="青龙每日奖励检查"></a>青龙每日奖励检查</h3><p>仓库的 <code>qinglong/check_daily_reward.py</code> 支持两种数据源：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># A. HTTP API（默认，只需 requests）</span></span><br><span class="line">WEBHOOK_DATA_MODE=api</span><br><span class="line">WEBHOOK_API_BASE=http://&lt;NAS-IP&gt;:8787</span><br><span class="line">WEBHOOK_READ_TOKEN=&lt;全局只读Token&gt;</span><br><span class="line"></span><br><span class="line"><span class="comment"># B. 直连 MySQL（需要 pymysql 和只读账号）</span></span><br><span class="line">WEBHOOK_DATA_MODE=mysql</span><br><span class="line">WEBHOOK_MYSQL_HOST=...</span><br><span class="line">WEBHOOK_MYSQL_USER=webhook_ro</span><br><span class="line">WEBHOOK_MYSQL_PASSWORD=...</span><br><span class="line">WEBHOOK_MYSQL_DATABASE=webhook_hub</span><br></pre></td></tr></table></figure>
+
+<p>业务规则：</p>
+<ul>
+<li>业务日界固定为 <strong>04:00（Asia&#x2F;Shanghai）</strong>，可用 <code>WEBHOOK_DAY_START_HOUR</code> 修改；</li>
+<li>检查范围是今日 04:00 到运行时刻；</li>
+<li>命中条件默认是来源 <code>bettergi</code> 且内容同时包含 <code>daily.reward</code> 与 <code>已领取</code>；</li>
+<li>有记录打印「已有记录，无需提醒」，不发邮件；</li>
+<li>无记录发「每日奖励未领取提醒」邮件；</li>
+<li>API&#x2F;数据库连不上或脚本异常，发「失败告警」邮件并打印堆栈。</li>
+</ul>
+<p>邮件相关环境变量：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">XXXTUI_SMTP_SERVER=smtp.163.com</span><br><span class="line">XXXTUI_SMTP_PORT=465</span><br><span class="line">XXXTUI_MAIL_USER=...</span><br><span class="line">XXXTUI_MAIL_PASS=...          # 授权码，不是登录密码</span><br><span class="line">XXXTUI_MAIL_TO=...</span><br><span class="line">XXXTUI_MAIL_FROMNAME=...</span><br></pre></td></tr></table></figure>
+
+<p>脚本依赖很少，不用单独装 SDK：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">pip3 install requests          <span class="comment"># API 模式</span></span><br><span class="line"><span class="comment"># 或</span></span><br><span class="line">pip3 install pymysql requests  <span class="comment"># MySQL 模式</span></span><br></pre></td></tr></table></figure>
+
+<p>在青龙里挂个每日 9 点的任务：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">0 9 * * *</span><br><span class="line">python3 /ql/data/scripts/webhook-hub/check_daily_reward.py</span><br></pre></td></tr></table></figure>
+
+<p>手动验证邮箱配置：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">python3 check_daily_reward.py --test-email</span><br></pre></td></tr></table></figure>
+
+<h2 id="六、部署要点"><a href="#六、部署要点" class="headerlink" title="六、部署要点"></a>六、部署要点</h2><h3 id="MySQL-最小权限"><a href="#MySQL-最小权限" class="headerlink" title="MySQL 最小权限"></a>MySQL 最小权限</h3><figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE</span> DATABASE webhook_hub <span class="keyword">DEFAULT</span> CHARSET utf8mb4 <span class="keyword">COLLATE</span> utf8mb4_unicode_ci;</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE</span> <span class="keyword">USER</span> <span class="string">&#x27;webhook_app&#x27;</span>@<span class="string">&#x27;%&#x27;</span> IDENTIFIED <span class="keyword">BY</span> <span class="string">&#x27;替换为强密码&#x27;</span>;</span><br><span class="line"><span class="keyword">GRANT</span> <span class="keyword">SELECT</span>, <span class="keyword">INSERT</span>, <span class="keyword">UPDATE</span>, <span class="keyword">DELETE</span> <span class="keyword">ON</span> webhook_hub.<span class="operator">*</span> <span class="keyword">TO</span> <span class="string">&#x27;webhook_app&#x27;</span>@<span class="string">&#x27;%&#x27;</span>;</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE</span> <span class="keyword">USER</span> <span class="string">&#x27;webhook_ro&#x27;</span>@<span class="string">&#x27;%&#x27;</span> IDENTIFIED <span class="keyword">BY</span> <span class="string">&#x27;替换为只读密码&#x27;</span>;</span><br><span class="line"><span class="keyword">GRANT</span> <span class="keyword">SELECT</span> <span class="keyword">ON</span> webhook_hub.messages <span class="keyword">TO</span> <span class="string">&#x27;webhook_ro&#x27;</span>@<span class="string">&#x27;%&#x27;</span>;</span><br><span class="line">FLUSH PRIVILEGES;</span><br></pre></td></tr></table></figure>
+
+<h3 id="Docker-Compose"><a href="#Docker-Compose" class="headerlink" title="Docker Compose"></a>Docker Compose</h3><p>关键环境变量：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">environment:</span></span><br><span class="line">  <span class="attr">MYSQL_HOST:</span> <span class="string">mysql8</span>              <span class="comment"># 和 MySQL 同网络时用容器名</span></span><br><span class="line">  <span class="attr">MYSQL_USER:</span> <span class="string">webhook_app</span></span><br><span class="line">  <span class="attr">MYSQL_PASSWORD:</span> <span class="string">$&#123;MYSQL_PASSWORD&#125;</span></span><br><span class="line">  <span class="attr">MYSQL_DATABASE:</span> <span class="string">webhook_hub</span></span><br><span class="line">  <span class="attr">ADMIN_USERNAME:</span> <span class="string">admin</span></span><br><span class="line">  <span class="attr">ADMIN_PASSWORD:</span> <span class="string">$&#123;ADMIN_PASSWORD&#125;</span></span><br><span class="line">  <span class="attr">SESSION_SECRET:</span> <span class="string">$&#123;SESSION_SECRET&#125;</span>   <span class="comment"># openssl rand -hex 32</span></span><br><span class="line">  <span class="attr">READ_API_TOKEN:</span> <span class="string">$&#123;READ_API_TOKEN&#125;</span></span><br><span class="line"><span class="attr">ports:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="string">&quot;8787:8787&quot;</span></span><br></pre></td></tr></table></figure>
+
+<p>启动：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">docker compose pull</span><br><span class="line">docker compose up -d</span><br><span class="line">curl http://127.0.0.1:8787/api/health</span><br></pre></td></tr></table></figure>
+
+<p>镜像更新走 <code>git push → Actions 构建 GHCR → watchtower 拉新重启</code>，日常只需要 push。</p>
+<h2 id="七、开发与测试"><a href="#七、开发与测试" class="headerlink" title="七、开发与测试"></a>七、开发与测试</h2><p>项目自带 <code>pytest</code> 自动化测试（当前 82 项），覆盖：</p>
+<ul>
+<li>静态&#x2F;动态 Token 计算与校验、IP 黑白名单解析；</li>
+<li><code>/hook</code> 鉴权、body 上限、写库失败返回码；</li>
+<li>只读 API 的全局&#x2F;会话 Token 权限隔离；</li>
+<li>定时任务 cron、条件判断（含 <code>\uXXXX</code> 中文）、通知渠道；</li>
+<li>内嵌图片与关键字段解析；</li>
+<li>后台登录、CSRF、消息清理。</li>
+</ul>
+<p>本地调试：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">python -m venv .venv &amp;&amp; <span class="built_in">source</span> .venv/bin/activate</span><br><span class="line">pip install -r requirements.txt</span><br><span class="line">pytest -q</span><br></pre></td></tr></table></figure>
+
+<h2 id="八、小结"><a href="#八、小结" class="headerlink" title="八、小结"></a>八、小结</h2><p>Webhook Hub 解决的核心问题是「让推送数据留在自己手里」：Token 不散落、图片能直接看、查询接口和后台都自己控制。对青龙来说，它只是多了一个可选的 HTTP 数据源；对日常排查来说，打开后台就能看到 BetterGI 今天到底推了什么，比翻聊天记录靠谱得多。</p>
+<h2 id="参考"><a href="#参考" class="headerlink" title="参考"></a>参考</h2><ul>
+<li>项目仓库：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/webhook-hub">https://github.com/szjmhxd/webhook-hub</a></li>
+<li>镜像：<code>ghcr.io/szjmhxd/webhook-hub</code></li>
+<li>青龙与随机延迟：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/qinglong-scripts">https://github.com/szjmhxd/qinglong-scripts</a>、<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/random-delay">https://github.com/szjmhxd/random-delay</a></li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/5ce75be7/">https://szjmhxd.github.io/posts/5ce75be7/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/Docker/">Docker</a><a class="post-meta__tags" href="/tags/%E9%9D%92%E9%BE%99/">青龙</a><a class="post-meta__tags" href="/tags/Webhook/">Webhook</a><a class="post-meta__tags" href="/tags/FastAPI/">FastAPI</a><a class="post-meta__tags" href="/tags/BetterGI/">BetterGI</a></div><div class="post-share"><div class="social-share" data-image="/posts/5ce75be7/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"><img class="cover" src="/posts/b2fccd53/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署</div></div><div class="info-2"><div class="info-item-1">把基于 Selenium 的嘉立创签到脚本改造成青龙可用的双通道方案：开源平台浏览器签到 + 金豆接口签到，并用 CDP 自动同步登录凭证。</div></div></div></a><a class="pagination-related" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"><img class="cover" src="/posts/32c88868/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别</div></div><div class="info-2"><div class="info-item-1">一次脱敏的技术复盘：以 Laravel 11 + PHP 8.2 为核心的 B 端流程管理系统，如何组织流程引擎 V2、发票双状态、RabbitMQ/MQTT、Reverb 与 Python OCR 异步识别。</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/5cd620c1/" title="Laravel 项目 jypt-server-php 部署排障：Docker + 1Panel + OpenResty"><img class="cover" src="/posts/5cd620c1/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-10-21</div><div class="info-item-2">Laravel 项目 jypt-server-php 部署排障：Docker + 1Panel + OpenResty</div></div><div class="info-2"><div class="info-item-1">Laravel 11 项目在 1Panel + Docker + OpenResty 下部署排障：PHP 扩展缺失、伪静态 404、Passport 密钥权限、bootstrap/cache 丢失导致 500 等 10 个问题。</div></div></div></a><a class="pagination-related" href="/posts/3607da41/" title="米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴"><img class="cover" src="/posts/3607da41/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-26</div><div class="info-item-2">米家碎片录像回放台：把一分钟一个的 mp4 整成一条时间轴</div></div><div class="info-2"><div class="info-item-1">Xiaomi Camera Viewer：把米家导出的每分钟一个 mp4 碎片录像按文件名解析、建时间轴并按需转码，支持 Docker、飞牛 fnOS 与 Windows exe 三种部署。</div></div></div></a><a class="pagination-related" href="/posts/a4aa3bb4/" title="用 Docker 部署 RustDesk 服务器与 Web 管理后台"><img class="cover" src="/posts/a4aa3bb4/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2025-12-23</div><div class="info-item-2">用 Docker 部署 RustDesk 服务器与 Web 管理后台</div></div><div class="info-2"><div class="info-item-1">用 Docker Compose 自建 RustDesk 中继服务器和 RustDesk-API 管理后台：双容器配置、客户端连接、默认密码修改与数据备份。</div></div></div></a><a class="pagination-related" href="/posts/7a3f9c2e/" title="AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘"><img class="cover" src="/posts/7a3f9c2e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-16</div><div class="info-item-2">AstrBot 部署与插件开发手册：从 NAS 部署到 7 个插件的踩坑复盘</div></div><div class="info-2"><div class="info-item-1">在 NAS 上用 Docker 部署 AstrBot、通过 SnowLuma 接入 QQ，并把插件从模板、配置、渲染、调试到发布串成一套可复用流程；附 20 多条实战踩坑清单与 AGENTS.md 约定。</div></div></div></a><a class="pagination-related" href="/posts/e421246e/" title="放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人"><img class="cover" src="/posts/e421246e/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-02</div><div class="info-item-2">放弃 QQ 官方机器人：用 SnowLuma + AstrBot 自建 QQ 机器人</div></div><div class="info-2"><div class="info-item-1">放弃 QQ 官方机器人，改用 SnowLuma + AstrBot 自建 QQ 机器人：迁移原因、容器组网、扫码登录与部署踩坑记录。</div></div></div></a><a class="pagination-related" href="/posts/4d116059/" title="青龙的定时任务全挤在同一秒开跑，我用「执行前」钩子随机延迟 5~20 分钟"><img class="cover" src="/posts/4d116059/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-16</div><div class="info-item-2">青龙的定时任务全挤在同一秒开跑，我用「执行前」钩子随机延迟 5~20 分钟</div></div><div class="info-2"><div class="info-item-1">青龙签到任务总在同一秒启动触发限流？用任务编辑页的「执行前」钩子跑一段 bash 脚本，随机延迟 5~20 分钟并每 30 秒输出进度。</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">软件工程师 · 记录 NAS、Docker 与自托管的折腾日常</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">41</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">72</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>访问 GitHub</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到十早九木的技术笔记：NAS、Docker、自托管与前端折腾，踩过的坑都写在这里。</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E8%AE%BE%E8%AE%A1%E7%9B%AE%E6%A0%87"><span class="toc-number">1.</span> <span class="toc-text">一、设计目标</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%8E%A5%E5%8F%A3%E8%AE%BE%E8%AE%A1"><span class="toc-number">2.</span> <span class="toc-text">二、接口设计</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A5%E6%94%B6%E7%AB%AF"><span class="toc-number">2.1.</span> <span class="toc-text">接收端</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%AA%E8%AF%BB%E6%9F%A5%E8%AF%A2-API"><span class="toc-number">2.2.</span> <span class="toc-text">只读查询 API</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%81%A5%E5%BA%B7%E6%A3%80%E6%9F%A5"><span class="toc-number">2.3.</span> <span class="toc-text">健康检查</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E7%AE%A1%E7%90%86%E5%90%8E%E5%8F%B0"><span class="toc-number">3.</span> <span class="toc-text">三、管理后台</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E4%BC%9A%E8%AF%9D%E5%AE%9A%E6%97%B6%E4%BB%BB%E5%8A%A1%E4%B8%8E%E9%80%9A%E7%9F%A5"><span class="toc-number">4.</span> <span class="toc-text">四、会话定时任务与通知</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E6%8E%A5%E5%85%A5-BetterGI-%E4%B8%8E%E9%9D%92%E9%BE%99"><span class="toc-number">5.</span> <span class="toc-text">五、接入 BetterGI 与青龙</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#BetterGI-%E6%8E%A8%E9%80%81"><span class="toc-number">5.1.</span> <span class="toc-text">BetterGI 推送</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9D%92%E9%BE%99%E6%AF%8F%E6%97%A5%E5%A5%96%E5%8A%B1%E6%A3%80%E6%9F%A5"><span class="toc-number">5.2.</span> <span class="toc-text">青龙每日奖励检查</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E9%83%A8%E7%BD%B2%E8%A6%81%E7%82%B9"><span class="toc-number">6.</span> <span class="toc-text">六、部署要点</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#MySQL-%E6%9C%80%E5%B0%8F%E6%9D%83%E9%99%90"><span class="toc-number">6.1.</span> <span class="toc-text">MySQL 最小权限</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Docker-Compose"><span class="toc-number">6.2.</span> <span class="toc-text">Docker Compose</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E5%BC%80%E5%8F%91%E4%B8%8E%E6%B5%8B%E8%AF%95"><span class="toc-number">7.</span> <span class="toc-text">七、开发与测试</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E5%B0%8F%E7%BB%93"><span class="toc-number">8.</span> <span class="toc-text">八、小结</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%82%E8%80%83"><span class="toc-number">9.</span> <span class="toc-text">参考</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"><img src="/posts/b2fccd53/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"/></a><div class="content"><a class="title" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署">嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署</a><time datetime="2026-12-22T10:44:00.000Z" title="发表于 2026-12-22 18:44:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/5ce75be7/" title="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库"><img src="/posts/5ce75be7/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库"/></a><div class="content"><a class="title" href="/posts/5ce75be7/" title="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库">自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库</a><time datetime="2026-12-22T10:35:00.000Z" title="发表于 2026-12-22 18:35:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"><img src="/posts/32c88868/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"/></a><div class="content"><a class="title" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别">Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别</a><time datetime="2026-12-22T09:00:00.000Z" title="发表于 2026-12-22 17:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/ffb8541e/" title="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断"><img src="/posts/ffb8541e/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断"/></a><div class="content"><a class="title" href="/posts/ffb8541e/" title="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断">ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断</a><time datetime="2026-12-22T08:20:00.000Z" title="发表于 2026-12-22 16:20:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"><img src="/posts/52dd0173/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"/></a><div class="content"><a class="title" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%">飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%</a><time datetime="2026-12-22T08:11:00.000Z" title="发表于 2026-12-22 16:11:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><script src="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/instant.page@5.2.0/instantpage.min.js" type="module"></script><script src="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.js"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章…" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.0"></script></div></div></body></html>

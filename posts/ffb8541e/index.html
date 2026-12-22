@@ -1,0 +1,751 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="给 ok-ap 补的本地战斗增强：角色连段与破盾调度、盾徽&#x2F;闪烁识别，以及用来回答「为什么这次没按 F」的战斗诊断任务。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/ffb8541e/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="给 ok-ap 补的本地战斗增强：角色连段与破盾调度、盾徽&#x2F;闪烁识别，以及用来回答「为什么这次没按 F」的战斗诊断任务。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/ffb8541e/cover.svg">
+<meta property="article:published_time" content="2026-12-22T08:20:00.000Z">
+<meta property="article:modified_time" content="2026-12-22T11:20:00.000Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="OpenCV">
+<meta property="article:tag" content="ok-ap">
+<meta property="article:tag" content="自动化">
+<meta property="article:tag" content="蓝色星原">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://szjmhxd.github.io/img/blog-cover.webp"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断",
+  "url": "https://szjmhxd.github.io/posts/ffb8541e/",
+  "image": "https://szjmhxd.github.io/posts/ffb8541e/cover.svg",
+  "datePublished": "2026-12-22T08:20:00.000Z",
+  "dateModified": "2026-12-22T11:20:00.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/ffb8541e/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.css" media="print" onload="this.media='all'"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.min.css" media="print" onload="this.media='all'"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          const mediaQueryDark = window.matchMedia('(prefers-color-scheme: dark)')
+          const mediaQueryLight = window.matchMedia('(prefers-color-scheme: light)')
+
+          if (theme === undefined) {
+            if (mediaQueryLight.matches) activateLightMode()
+            else if (mediaQueryDark.matches) activateDarkMode()
+            else {
+              const hour = new Date().getHours()
+              const start = 6
+              const end = 18
+              const isNight =
+                start < end
+                    ? hour < start || hour >= end
+                    : hour >= start || hour < end
+              isNight ? activateDarkMode() : activateLightMode()
+            }
+            mediaQueryDark.addEventListener('change', e => {
+              if (saveToLocal.get('theme') === undefined) {
+                e.matches ? activateDarkMode() : activateLightMode()
+              }
+            })
+          } else {
+            theme === 'light' ? activateLightMode() : activateDarkMode()
+          }
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.json","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '天',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: {"limitCount":150,"languages":{"author":"作者: 十早九木","link":"链接: ","source":"来源: 十早九木のBlog","info":"著作权归作者所有。商业转载请联系作者获得授权，非商业转载请注明出处。"}},
+  lightbox: 'fancybox',
+  Snackbar: {"chs_to_cht":"已切换为繁体中文","cht_to_chs":"已切换为简体中文","day_to_night":"已切换为深色模式","night_to_day":"已切换为浅色模式","bgLight":"#49b1f5","bgDark":"#1f1f1f","position":"bottom-left"},
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: true,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: true
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: 'ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><meta name="keywords" content="十早九木,Hexo,Butterfly,技术博客,NAS,Docker,自托管,踩坑笔记,前端开发"><link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png"><link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16x16.png"><link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">41</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">72</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg fixed" id="page-header" style="background-image: url(/posts/ffb8541e/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-22T08:20:00.000Z" title="发表于 2026-12-22 16:20:00">2026-12-22</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-22T11:20:00.000Z" title="更新于 2026-12-22 19:20:00">2026-12-22</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E5%BC%80%E6%BA%90%E9%A1%B9%E7%9B%AE/">开源项目</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-wordcount"><i class="far fa-file-word fa-fw post-meta-icon"></i><span class="post-meta-label">总字数:</span><span class="word-count">1.5k</span><span class="post-meta-separator">|</span><i class="far fa-clock fa-fw post-meta-icon"></i><span class="post-meta-label">阅读时长:</span><span>5分钟</span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><div id="post-outdate-notice" data="{&quot;limitDay&quot;:365,&quot;messagePrev&quot;:&quot;本文距上次更新已过去&quot;,&quot;messageNext&quot;:&quot;天，部分内容可能已经过时，请留意版本变化。&quot;,&quot;postUpdate&quot;:&quot;2026-12-22 19:20:00&quot;}" hidden></div><p>自动战斗最让人头疼的不是「打不过」，而是「脚本明明在跑，为什么某个关键操作没触发」。在 ok-ap 上给角色连段、破盾和闪避做了本地增强之后，又写了一份战斗诊断工具，把一次战斗拆成可读的数值日志和截图证据链。代码与完整说明在 <a target="_blank" rel="noopener" href="https://github.com/szjmhxd/okap-combat-local">szjmhxd&#x2F;okap-combat-local</a>。</p>
+<span id="more"></span>
+
+<blockquote>
+<p>只读屏幕帧、发模拟按键；不读内存、不注入 DLL、不改游戏文件。仅供学习与个人研究，使用风险自负。</p>
+</blockquote>
+<h2 id="一、本地战斗增强包含什么"><a href="#一、本地战斗增强包含什么" class="headerlink" title="一、本地战斗增强包含什么"></a>一、本地战斗增强包含什么</h2><p>ok-ap 官方更新会整目录覆盖 <code>working/src</code>，本地改动很容易丢。这套仓库把改动文件单独维护，并用部署脚本和启动钩子在更新后还原：</p>
+<table>
+<thead>
+<tr>
+<th>文件 &#x2F; 模块</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>src/char/base_char.py</code></td>
+<td>技能确认&#x2F;重按、tap&#x2F;hold&#x2F;guard&#x2F;dodge、CD 反推、元素印记</td>
+</tr>
+<tr>
+<td><code>src/char/shalle.py</code>、<code>abby.py</code>、<code>anais.py</code></td>
+<td>三名角色的连段与站场&#x2F;辅助分工</td>
+</tr>
+<tr>
+<td><code>src/combat/combat.py</code></td>
+<td><code>combo_lock</code>、break&#x2F;fury 判定、切人确认、目标获取</td>
+</tr>
+<tr>
+<td><code>src/combat/default_scheduler.py</code></td>
+<td>破盾窗口与破盾连击、黄闪格挡链、红闪闪避、入场协技优先</td>
+</tr>
+<tr>
+<td><code>src/image/combat_hud.py</code></td>
+<td>BossState、盾徽提示、血条双色带判定</td>
+</tr>
+<tr>
+<td><code>src/image/attack_flash.py</code></td>
+<td>黄闪与红闪检测</td>
+</tr>
+<tr>
+<td><code>deploy.py</code>、<code>patches/</code></td>
+<td>一键部署，以及官方更新覆盖后的自动还原</td>
+</tr>
+</tbody></table>
+<p>几个识别点：</p>
+<ul>
+<li><strong>盾徽提示</strong>：读取盾徽窗口的金色&#x2F;亮度&#x2F;笔画&#x2F;间距四项原始指标，与阈值比较得到 <code>_shield_prompt</code>；</li>
+<li><strong>BossState</strong>：血条是否可见、是否可破盾、是否已破盾；</li>
+<li><strong>黄闪&#x2F;红闪</strong>：通过画面闪烁变化触发格挡链或闪避。</li>
+</ul>
+<p>这些模块和官方调度器对接，由 <code>tools/check_state.py</code> 做版本闸门体检，官方升级到不兼容版本时先拦下来，人工核对后再放行。</p>
+<h2 id="二、战斗诊断：为什么这次没按-F"><a href="#二、战斗诊断：为什么这次没按-F" class="headerlink" title="二、战斗诊断：为什么这次没按 F"></a>二、战斗诊断：为什么这次没按 F</h2><p>官方的 <code>Combat.try_break_shield</code> 是静默的：按了不吭声，不按也不吭声。于是新增了单文件自定义任务 <code>ok_tasks/okap_combat_diag.py</code>：</p>
+<ul>
+<li>不改官方源码，不碰创意工坊的方案目录（避免信任摘要失效）；</li>
+<li>放在 <code>ok_tasks/</code> 下，重启 ok-ap 后自动出现在任务列表；</li>
+<li>设置改完立即生效，甚至不需要启用任务本身。</li>
+</ul>
+<h3 id="日志长什么样"><a href="#日志长什么样" class="headerlink" title="日志长什么样"></a>日志长什么样</h3><figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">[okap-diag] 入战</span><br><span class="line">[okap-diag] 盾窗 开 t=12.30s</span><br><span class="line">[okap-diag] shield t=12.35s hit=1 hud=1 present=1 boss=1 broken=0 gold=0.56(≥0.23) bright=0.39(≥0.2) strokes=238(&gt;177) gap=65(&gt;14)</span><br><span class="line">[okap-diag] F 按下 t=12.36s 距窗开=0.06s 距上次=0.36s hud=1 boss=1 broken=0</span><br><span class="line">[okap-diag] 盾窗 闭 t=13.70s 持续=1.40s F=4 次 预期≈4.0 次</span><br></pre></td></tr></table></figure>
+
+<p>关键字段：</p>
+<ul>
+<li><code>hit</code>：官方最终判定，即「按不按 F」；</li>
+<li><code>hud</code>：战斗界面是否可见；</li>
+<li><code>present</code>：首领血条是否被识别到；</li>
+<li><code>boss</code>：是否处于可破盾状态；</li>
+<li><code>gold / bright / strokes / gap</code>：盾徽四项原始数值和阈值。</li>
+</ul>
+<p>最常见的漏按根因是：<code>hit=1</code> 但 <code>present=0</code>。官方 <code>read_boss_state</code> 在找不到首领血条时直接返回全 False，根本不跑 <code>_shield_prompt</code>，于是盾徽亮着也不按 F。日志里一眼能看到是哪一项没过、差多少。</p>
+<h3 id="四种典型结论"><a href="#四种典型结论" class="headerlink" title="四种典型结论"></a>四种典型结论</h3><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>结论</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>hit=1</code> 但 <code>present=0 boss=0</code></td>
+<td>首领血条缺失导致官方短路，开「破盾兜底按 F」</td>
+</tr>
+<tr>
+<td>盾窗开了但 <code>F=0</code></td>
+<td>官方判定没通过，看前一条 <code>shield</code> 行哪项没过</td>
+</tr>
+<tr>
+<td><code>hit=1</code> 且 <code>present=1 boss=0</code></td>
+<td>状态不同步或已 <code>broken</code>，属于状态采集问题</td>
+</tr>
+<tr>
+<td><code>hud=0</code> 但盾徽数值达标</td>
+<td>HUD 检测没认出战斗界面，第一个前置条件就挂了</td>
+</tr>
+</tbody></table>
+<h3 id="破盾兜底按-F"><a href="#破盾兜底按-F" class="headerlink" title="破盾兜底按 F"></a>破盾兜底按 F</h3><p>确认根因后可以打开「破盾兜底按 F」：</p>
+<ul>
+<li>只在战斗中、<code>hud=1</code>、官方判 <code>can_break_shield=0</code>、本帧 <code>_shield_prompt=真</code>、距上次 F ≥0.35s 时补按一次；</li>
+<li>识别直接调用官方 <code>_shield_prompt()</code>，官方改阈值时自动跟随；</li>
+<li>与官方共用同一把 <code>input_lock</code> 和同一个节流时间戳，不会双按；</li>
+<li>默认关闭，正常情况一次都不会触发。</li>
+</ul>
+<h2 id="三、截图与诊断细节"><a href="#三、截图与诊断细节" class="headerlink" title="三、截图与诊断细节"></a>三、截图与诊断细节</h2><p>诊断任务会按间隔把战斗帧存成 JPEG 到 <code>screenshots/combat/&lt;场次&gt;/</code>，盾窗开启时另存盾徽 PNG。可配置：</p>
+<table>
+<thead>
+<tr>
+<th>设置</th>
+<th>默认</th>
+<th>说明</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>战斗诊断日志</td>
+<td>开</td>
+<td>写入 <code>logs/ok-script.log</code>，前缀 <code>[okap-diag]</code></td>
+</tr>
+<tr>
+<td>战斗截图</td>
+<td>开</td>
+<td>按间隔保存，保留最近 N 场</td>
+</tr>
+<tr>
+<td>日志间隔 &#x2F; 截图间隔</td>
+<td>0.1s</td>
+<td>0.05~60s，步进 0.05</td>
+</tr>
+<tr>
+<td>截图宽度</td>
+<td>3840</td>
+<td>源帧不超过则不缩放，4K 直出；调小省磁盘</td>
+</tr>
+<tr>
+<td>JPEG 质量</td>
+<td>95</td>
+<td>50~100</td>
+</tr>
+<tr>
+<td>破盾兜底按 F</td>
+<td>关</td>
+<td>漏判时补按</td>
+</tr>
+</tbody></table>
+<blockquote>
+<p>磁盘提示：4K q95 单张约 1.5~2.5MB，0.1 秒间隔约 1GB&#x2F;分钟，只适合短场次采集。长时间挂机把间隔调到 1 秒以上，或把宽度调回 1280。</p>
+</blockquote>
+<p>实现上还有两个细节：</p>
+<ul>
+<li><strong>不抢采集</strong>：只用 <code>executor.nullable_frame()</code> 返回的帧拷贝，不额外触发截图；</li>
+<li><strong>探针不改逻辑</strong>：包装 <code>send_key</code>，只在按 <code>f</code> 时入队记录；探针运行在 <code>input_lock</code> 内，不做重活，停止时精确还原。</li>
+</ul>
+<h2 id="四、部署与更新恢复"><a href="#四、部署与更新恢复" class="headerlink" title="四、部署与更新恢复"></a>四、部署与更新恢复</h2><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 部署本地 src/ 与 patches/</span></span><br><span class="line">python deploy.py</span><br><span class="line"></span><br><span class="line"><span class="comment"># 官方更新后体检</span></span><br><span class="line">python tools/check_state.py</span><br></pre></td></tr></table></figure>
+
+<p>官方升级覆盖 <code>working/</code> 后，启动钩子会按白名单自动还原本地改动；遇到不兼容的大版本会拦下并提示人工确认，避免把旧代码硬套到新接口上。</p>
+<h2 id="五、小结"><a href="#五、小结" class="headerlink" title="五、小结"></a>五、小结</h2><p>这套东西真正有价值的地方不是「全自动」，而是把原本黑盒的战斗决策变成了可验证的日志：哪一帧盾徽亮、哪个条件没过、F 有没有真的发出去，全都有时间戳和截图对应。先能解释，再谈优化，调参和排错都会快很多。</p>
+<h2 id="参考"><a href="#参考" class="headerlink" title="参考"></a>参考</h2><ul>
+<li>项目仓库：<a target="_blank" rel="noopener" href="https://github.com/szjmhxd/okap-combat-local">https://github.com/szjmhxd/okap-combat-local</a></li>
+<li>诊断说明：仓库 <code>docs/combat_diag.md</code></li>
+<li>版本变更：仓库 <code>CHANGELOG.md</code></li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/ffb8541e/">https://szjmhxd.github.io/posts/ffb8541e/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/ok-ap/">ok-ap</a><a class="post-meta__tags" href="/tags/%E8%93%9D%E8%89%B2%E6%98%9F%E5%8E%9F/">蓝色星原</a><a class="post-meta__tags" href="/tags/%E8%87%AA%E5%8A%A8%E5%8C%96/">自动化</a><a class="post-meta__tags" href="/tags/OpenCV/">OpenCV</a></div><div class="post-share"><div class="social-share" data-image="/posts/ffb8541e/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"><img class="cover" src="/posts/32c88868/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别</div></div><div class="info-2"><div class="info-item-1">一次脱敏的技术复盘：以 Laravel 11 + PHP 8.2 为核心的 B 端流程管理系统，如何组织流程引擎 V2、发票双状态、RabbitMQ/MQTT、Reverb 与 Python OCR 异步识别。</div></div></div></a><a class="pagination-related" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"><img class="cover" src="/posts/52dd0173/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%</div></div><div class="info-2"><div class="info-item-1">一次系统化的 fnOS 体检：定位 NPS 客户端异常占用、清理回收站、收敛公网隧道与数据库账号、修复网卡协商到千兆，记录可复用的巡检命令。</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/09b2c0e3/" title="ok-ap 自动小游戏：奇波好伙伴连连看识别与求解"><img class="cover" src="/posts/09b2c0e3/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-20</div><div class="info-item-2">ok-ap 自动小游戏：奇波好伙伴连连看识别与求解</div></div><div class="info-2"><div class="info-item-1">给 ok-ap 写的连连看自动玩法：几何 + OCR 双确认防误触发，底板推算蜂窝格点，模板分类图案，≤2 折连通求解并分批点击。</div></div></div></a><a class="pagination-related" href="/posts/afa72e7f/" title="ok-ap 超级队列：把日常任务编排成可定时方案"><img class="cover" src="/posts/afa72e7f/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-22</div><div class="info-item-2">ok-ap 超级队列：把日常任务编排成可定时方案</div></div><div class="info-2"><div class="info-item-1">梳理 ok-ap 3.0.27 的超级队列机制、配置文件位置与运行规则，以及本地仓库如何同步官方约束、保护自定义改动不被自动更新覆盖。</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">软件工程师 · 记录 NAS、Docker 与自托管的折腾日常</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">41</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">72</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>访问 GitHub</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到十早九木的技术笔记：NAS、Docker、自托管与前端折腾，踩过的坑都写在这里。</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E6%9C%AC%E5%9C%B0%E6%88%98%E6%96%97%E5%A2%9E%E5%BC%BA%E5%8C%85%E5%90%AB%E4%BB%80%E4%B9%88"><span class="toc-number">1.</span> <span class="toc-text">一、本地战斗增强包含什么</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%88%98%E6%96%97%E8%AF%8A%E6%96%AD%EF%BC%9A%E4%B8%BA%E4%BB%80%E4%B9%88%E8%BF%99%E6%AC%A1%E6%B2%A1%E6%8C%89-F"><span class="toc-number">2.</span> <span class="toc-text">二、战斗诊断：为什么这次没按 F</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%A5%E5%BF%97%E9%95%BF%E4%BB%80%E4%B9%88%E6%A0%B7"><span class="toc-number">2.1.</span> <span class="toc-text">日志长什么样</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%9B%E7%A7%8D%E5%85%B8%E5%9E%8B%E7%BB%93%E8%AE%BA"><span class="toc-number">2.2.</span> <span class="toc-text">四种典型结论</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A0%B4%E7%9B%BE%E5%85%9C%E5%BA%95%E6%8C%89-F"><span class="toc-number">2.3.</span> <span class="toc-text">破盾兜底按 F</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%88%AA%E5%9B%BE%E4%B8%8E%E8%AF%8A%E6%96%AD%E7%BB%86%E8%8A%82"><span class="toc-number">3.</span> <span class="toc-text">三、截图与诊断细节</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E9%83%A8%E7%BD%B2%E4%B8%8E%E6%9B%B4%E6%96%B0%E6%81%A2%E5%A4%8D"><span class="toc-number">4.</span> <span class="toc-text">四、部署与更新恢复</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E5%B0%8F%E7%BB%93"><span class="toc-number">5.</span> <span class="toc-text">五、小结</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%82%E8%80%83"><span class="toc-number">6.</span> <span class="toc-text">参考</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"><img src="/posts/b2fccd53/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"/></a><div class="content"><a class="title" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署">嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署</a><time datetime="2026-12-22T10:44:00.000Z" title="发表于 2026-12-22 18:44:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/5ce75be7/" title="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库"><img src="/posts/5ce75be7/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库"/></a><div class="content"><a class="title" href="/posts/5ce75be7/" title="自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库">自建 Webhook Hub：BetterGI 每日奖励检查与签到数据落库</a><time datetime="2026-12-22T10:35:00.000Z" title="发表于 2026-12-22 18:35:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"><img src="/posts/32c88868/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别"/></a><div class="content"><a class="title" href="/posts/32c88868/" title="Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别">Laravel B 端流程平台技术复盘：流程引擎、发票与异步识别</a><time datetime="2026-12-22T09:00:00.000Z" title="发表于 2026-12-22 17:00:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/ffb8541e/" title="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断"><img src="/posts/ffb8541e/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断"/></a><div class="content"><a class="title" href="/posts/ffb8541e/" title="ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断">ok-ap 战斗脚本与识别器：盾徽、破盾连击和战斗诊断</a><time datetime="2026-12-22T08:20:00.000Z" title="发表于 2026-12-22 16:20:00">2026-12-22</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"><img src="/posts/52dd0173/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"/></a><div class="content"><a class="title" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%">飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%</a><time datetime="2026-12-22T08:11:00.000Z" title="发表于 2026-12-22 16:11:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><script src="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/instant.page@5.2.0/instantpage.min.js" type="module"></script><script src="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.js"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章…" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.0"></script></div></div></body></html>
