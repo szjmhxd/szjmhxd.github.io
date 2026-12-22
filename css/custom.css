@@ -53,3 +53,10 @@ html[data-theme="dark"] .avatar-img {
     transform: none;
   }
 }
+/* 文章表格兜底：外部脚本加载失败时，Markdown 表格直接在窄屏横向滚动，不撑宽页面 */
+.post-content > table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}

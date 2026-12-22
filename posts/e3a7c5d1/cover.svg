@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="630" height="487" viewBox="0 0 630 487" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0c1a27"/><stop offset="100%" stop-color="#1e476c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="26%" cy="26%" r="58%">
+      <stop offset="0%" stop-color="#8fbae0" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#8fbae0" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="630" height="487" fill="url(#bg)"/>
+  <rect width="630" height="487" fill="url(#glow)"/>
+<g transform="translate(265.00,92.00) scale(0.34180)" fill="#8fbae0" opacity="0.97">
+
+<path d="M256.4,25.8l-200,115.5L56,371.5l199.6,114.7l200-115.5l0.4-230.2L256.4,25.8z M349,354.6l-18.4,10.7
+	l-18.6-11V275H200v79.6l-18.4,10.7l-18.6-11v-197l18.5-10.6l18.5,10.8V237h112v-79.6l18.5-10.6l18.5,10.8V354.6z"/>
+
+</g>
+<g transform="translate(448.00,180.00) scale(3.95833)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+
+  <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+  <path d="m14 7 3 3" />
+  <path d="M5 6v4" />
+  <path d="M19 14v4" />
+  <path d="M10 2v2" />
+  <path d="M7 8H3" />
+  <path d="M21 16h-4" />
+  <path d="M11 3H9" />
+
+</g>
+  <rect x="58" y="288" width="6" height="58" fill="#8fbae0" rx="3"/>
+  <text x="82" y="332" font-size="46" font-weight="bold" fill="#ffffff">给博客做一次细节体检</text>
+  <text x="84" y="378" font-size="23" fill="#8fbae0" opacity="0.92">404 重做 · 头像减速 · 官方功能补全</text>
+</svg>
