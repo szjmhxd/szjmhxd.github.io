@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="630" height="487" viewBox="0 0 630 487" font-family="Microsoft YaHei, PingFang SC, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#121921"/><stop offset="100%" stop-color="#2d455c"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="26%" cy="26%" r="58%">
+      <stop offset="0%" stop-color="#97b8d8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#97b8d8" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="630" height="487" fill="url(#bg)"/>
+  <rect width="630" height="487" fill="url(#glow)"/>
+  <g transform="translate(255.00,88.00) scale(7.29167)" fill="#97b8d8" opacity="0.97">
+    <path d="M12 1a5 5 0 0 1 5 5v3h1a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h1V6a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V6a3 3 0 0 0-3-3zm0 8a2 2 0 0 0-1 3.732V17h2v-2.268A2 2 0 0 0 12 11z"/>
+  </g>
+  <g transform="translate(448.00,180.00) scale(3.95833)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" opacity="0.92">
+    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
+  </g>
+  <rect x="58" y="288" width="6" height="58" fill="#97b8d8" rx="3"/>
+  <text x="82" y="332" font-size="44" font-weight="bold" fill="#ffffff">OSS 动态签名改造</text>
+  <text x="84" y="378" font-size="23" fill="#97b8d8" opacity="0.92">密钥治理 · AK 轮换 · 存量兼容</text>
+</svg>

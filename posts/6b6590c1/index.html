@@ -1,0 +1,835 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包 | 十早九木のBlog</title><meta name="author" content="十早九木"><meta name="copyright" content="十早九木"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="把 Tailscale 官方静态二进制打包成 fnOS 原生 fpk：fpk 结构与生命周期脚本、Windows 打包踩坑、软链接路径解析、&#x2F;usr&#x2F;local&#x2F;bin 软链自动建立，以及 arm64 + amd64 通用包与 x86 命令行版免重新登录迁移。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86&#x2F;ARM 通用包">
+<meta property="og:url" content="https://szjmhxd.github.io/posts/6b6590c1/">
+<meta property="og:site_name" content="十早九木のBlog">
+<meta property="og:description" content="把 Tailscale 官方静态二进制打包成 fnOS 原生 fpk：fpk 结构与生命周期脚本、Windows 打包踩坑、软链接路径解析、&#x2F;usr&#x2F;local&#x2F;bin 软链自动建立，以及 arm64 + amd64 通用包与 x86 命令行版免重新登录迁移。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://szjmhxd.github.io/posts/6b6590c1/cover.svg">
+<meta property="article:published_time" content="2026-12-23T11:20:00.000Z">
+<meta property="article:modified_time" content="2026-12-23T11:20:00.000Z">
+<meta property="article:author" content="十早九木">
+<meta property="article:tag" content="NAS">
+<meta property="article:tag" content="Tailscale">
+<meta property="article:tag" content="fpk">
+<meta property="article:tag" content="打包">
+<meta property="article:tag" content="飞牛fnOS">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://szjmhxd.github.io/img/blog-cover.webp"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包",
+  "url": "https://szjmhxd.github.io/posts/6b6590c1/",
+  "image": "https://szjmhxd.github.io/posts/6b6590c1/cover.svg",
+  "datePublished": "2026-12-23T11:20:00.000Z",
+  "dateModified": "2026-12-23T11:20:00.000Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "十早九木",
+      "url": "https://szjmhxd.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.ico"><link rel="canonical" href="https://szjmhxd.github.io/posts/6b6590c1/"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="stylesheet" href="/css/index.css?v=5.7.0"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.css" media="print" onload="this.media='all'"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.min.css" media="print" onload="this.media='all'"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        const data = { value }
+
+        if (ttl != null) {
+          data.expiry = Date.now() + ttl * 86400000
+        }
+
+        localStorage.setItem(key, JSON.stringify(data))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          const mediaQueryDark = window.matchMedia('(prefers-color-scheme: dark)')
+          const mediaQueryLight = window.matchMedia('(prefers-color-scheme: light)')
+
+          if (theme === undefined) {
+            if (mediaQueryLight.matches) activateLightMode()
+            else if (mediaQueryDark.matches) activateDarkMode()
+            else {
+              const hour = new Date().getHours()
+              const start = 6
+              const end = 18
+              const isNight =
+                start < end
+                    ? hour < start || hour >= end
+                    : hour >= start || hour < end
+              isNight ? activateDarkMode() : activateLightMode()
+            }
+            mediaQueryDark.addEventListener('change', e => {
+              if (saveToLocal.get('theme') === undefined) {
+                e.matches ? activateDarkMode() : activateLightMode()
+              }
+            })
+          } else {
+            theme === 'light' ? activateLightMode() : activateDarkMode()
+          }
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.json","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":false},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '天',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: {"limitCount":150,"languages":{"author":"作者: 十早九木","link":"链接: ","source":"来源: 十早九木のBlog","info":"著作权归作者所有。商业转载请联系作者获得授权，非商业转载请注明出处。"}},
+  lightbox: 'fancybox',
+  Snackbar: {"chs_to_cht":"已切换为繁体中文","cht_to_chs":"已切换为简体中文","day_to_night":"已切换为深色模式","night_to_day":"已切换为浅色模式","bgLight":"#49b1f5","bgDark":"#1f1f1f","position":"bottom-left"},
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: true,
+  percent: {
+    toc: true,
+    rightside: true,
+  },
+  autoDarkmode: true
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/custom.css"><meta name="keywords" content="十早九木,Hexo,Butterfly,技术博客,NAS,Docker,自托管,踩坑笔记,前端开发"><link rel="icon" type="image/png" sizes="32x32" href="/img/favicon-32x32.png"><link rel="icon" type="image/png" sizes="16x16" href="/img/favicon-16x16.png"><link rel="apple-touch-icon" sizes="180x180" href="/img/apple-touch-icon.png"><!-- hexo injector head_end start -->
+  <script defer src="https://umami.szjmhxd.online/script.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+  <script defer src="https://umami.szjmhxd.online/recorder.js" data-website-id="9151455e-6ecd-4618-93f2-33b6d9a756ab"></script>
+<!-- hexo injector head_end end --><meta name="generator" content="Hexo 8.1.2"><link rel="alternate" href="/atom.xml" title="十早九木のBlog" type="application/atom+xml">
+</head><body><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">45</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">84</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg fixed" id="page-header" style="background-image: url(/posts/6b6590c1/banner.svg);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">十早九木のBlog</span></a><a class="nav-page-title" href="/"><span class="site-name">把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-23T11:20:00.000Z" title="发表于 2026-12-23 19:20:00">2026-12-23</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-23T11:20:00.000Z" title="更新于 2026-12-23 19:20:00">2026-12-23</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/%E9%83%A8%E7%BD%B2%E8%BF%90%E7%BB%B4/">部署运维</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-wordcount"><i class="far fa-file-word fa-fw post-meta-icon"></i><span class="post-meta-label">总字数:</span><span class="word-count">4.1k</span><span class="post-meta-separator">|</span><i class="far fa-clock fa-fw post-meta-icon"></i><span class="post-meta-label">阅读时长:</span><span>17分钟</span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><div id="post-outdate-notice" data="{&quot;limitDay&quot;:365,&quot;messagePrev&quot;:&quot;本文距上次更新已过去&quot;,&quot;messageNext&quot;:&quot;天，部分内容可能已经过时，请留意版本变化。&quot;,&quot;postUpdate&quot;:&quot;2026-12-23 19:20:00&quot;}" hidden></div><p>ARM 飞牛（OneThing Cloud OES，fnOS &#x2F; Debian 12，aarch64）上想用应用中心安装 Tailscale，不依赖 Docker。后来又要把 x86 的 fn-8100t（原先 systemd + 命令行版 tailscale）也迁到同一个应用上，最终做成 <strong><code>tailscale_1.106.6-3_all.fpk</code></strong>：一个包同时带 arm64 与 amd64 两套官方 1.106.6 静态二进制，<code>platform = all</code>，两台设备装同一个包。</p>
+<span id="more"></span>
+
+<h2 id="先说结论"><a href="#先说结论" class="headerlink" title="先说结论"></a>先说结论</h2><ul>
+<li><strong>fpk 本质就是 tar.gz</strong>：<code>manifest</code> + <code>app.tgz</code> + <code>cmd/</code> 生命周期脚本 + <code>config/</code> + <code>wizard/</code> + 两张 ICON。</li>
+<li>无 Web UI 的原生服务应用可以不要 <code>desktop_uidir</code> &#x2F; <code>desktop_applaunchname</code> &#x2F; <code>ui</code> 目录；manifest 里保留 <code>service_port</code>、<code>checkport=false</code>、<code>ctl_stop=true</code> 就能装。</li>
+<li><strong>最大的坑是软链接</strong>：<code>/var/apps/tailscale/target</code> 和 <code>var</code> 都是指向 <code>/vol1/@appcenter</code>、<code>/vol1/@appdata</code> 的软链，脚本里写 <code>target/../var</code> 会被 <code>..</code> 解析到 <code>/vol1/@appcenter/var</code>；必须 <code>readlink -f</code> 取物理路径或直接用绝对路径。</li>
+<li><strong>命令不缩写</strong>：安装 &#x2F; 升级时自动把 <code>/usr/local/bin/tailscale</code> 软链到应用内的包装脚本，包装脚本自动补 <code>--socket</code>；之后统一 <code>sudo tailscale status</code>、<code>sudo tailscale ping ...</code>。</li>
+<li><strong>通用包</strong>靠 <code>platform = all</code> + 运行时 <code>uname -m</code> 选 <code>arm64/</code> 或 <code>amd64/</code>；x86 从命令行版迁移时，把 <code>/var/lib/tailscale/tailscaled.state</code> 用 <code>cp -a</code> 拷到 <code>/vol1/@appdata/tailscale/</code>，装完无需重新登录。</li>
+</ul>
+<h2 id="一、fpk-里装了什么"><a href="#一、fpk-里装了什么" class="headerlink" title="一、fpk 里装了什么"></a>一、fpk 里装了什么</h2><p>最终工程结构：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line">tailscale-fpk/</span><br><span class="line">├─ fpk/</span><br><span class="line">│  ├─ manifest</span><br><span class="line">│  ├─ config/privilege         &#123;&quot;defaults&quot;:&#123;&quot;run-as&quot;:&quot;root&quot;&#125;&#125;</span><br><span class="line">│  ├─ config/resource          &#123;&#125;</span><br><span class="line">│  ├─ cmd/main                 start / stop / status</span><br><span class="line">│  ├─ cmd/install_init         安装前检查架构与 root</span><br><span class="line">│  ├─ cmd/install_callback     建目录、补权限、建 /usr/local/bin/tailscale 软链</span><br><span class="line">│  ├─ cmd/upgrade_init         升级前停止旧进程</span><br><span class="line">│  ├─ cmd/upgrade_callback     升级后补权限、重建软链</span><br><span class="line">│  ├─ cmd/uninstall_init       卸载前停止进程</span><br><span class="line">│  ├─ cmd/uninstall_callback   清理软链，按向导保留 / 删除数据</span><br><span class="line">│  ├─ cmd/config_init / config_callback   空实现</span><br><span class="line">│  ├─ wizard/install           安装说明</span><br><span class="line">│  ├─ wizard/uninstall         卸载时数据保留 / 删除</span><br><span class="line">│  └─ ICON.PNG / ICON_256.PNG</span><br><span class="line">├─ vendor/tailscale/</span><br><span class="line">│  ├─ arm64/  tailscaled、tailscale   ← 官方 arm64 tgz</span><br><span class="line">│  ├─ amd64/  tailscaled、tailscale   ← 官方 amd64 tgz</span><br><span class="line">│  └─ bin/tailscale                   按架构选二进制 + 自动带 --socket</span><br><span class="line">├─ scripts/build-fpk.mjs</span><br><span class="line">└─ dist/tailscale_1.106.6-3_all.fpk</span><br></pre></td></tr></table></figure>
+
+<h3 id="manifest"><a href="#manifest" class="headerlink" title="manifest"></a>manifest</h3><figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">appname</span>               = tailscale</span><br><span class="line"><span class="attr">version</span>               = <span class="number">1.106</span>.<span class="number">6</span>-<span class="number">3</span></span><br><span class="line"><span class="attr">display_name</span>          = Tailscale</span><br><span class="line"><span class="attr">desc</span>                  = 把 Tailscale 官方静态版（tailscaled 守护进程 + tailscale 命令行）打包成 fnOS 原生服务应用，不依赖 Docker，一个包同时内含 arm64 与 amd64 两套二进制，安装时按本机架构（uname -m）自动选用。</span><br><span class="line"><span class="attr">source</span>                = thirdparty</span><br><span class="line"><span class="attr">maintainer</span>            = 韩先生</span><br><span class="line"><span class="attr">platform</span>              = all</span><br><span class="line"><span class="attr">os_min_version</span>        = <span class="number">1.1</span>.<span class="number">3100</span></span><br><span class="line"><span class="attr">service_port</span>          = <span class="number">41641</span></span><br><span class="line"><span class="attr">checkport</span>             = <span class="literal">false</span></span><br><span class="line"><span class="attr">ctl_stop</span>              = <span class="literal">true</span></span><br><span class="line"><span class="attr">changelog</span>             = <span class="number">1.106</span>.<span class="number">6</span>-<span class="number">3</span>：改为 x86 / arm 通用包……</span><br><span class="line"><span class="attr">checksum</span>              = <span class="number">514132</span>f53d15f12a573260c4a09ff5e0</span><br></pre></td></tr></table></figure>
+
+<p><code>checksum</code> 是 <code>app.tgz</code> 的 md5，由打包脚本自动写入，不用手填；每次改版本、改脚本都要让 <code>version</code> 递增，否则应用中心不会把它当成升级。</p>
+<h3 id="运行时路径"><a href="#运行时路径" class="headerlink" title="运行时路径"></a>运行时路径</h3><table>
+<thead>
+<tr>
+<th>用途</th>
+<th>路径</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>程序目录</td>
+<td><code>/var/apps/tailscale/target/</code> → <code>/vol1/@appcenter/tailscale</code>，下含 <code>arm64/</code>、<code>amd64/</code>、<code>bin/</code></td>
+</tr>
+<tr>
+<td>命令入口</td>
+<td><code>/usr/local/bin/tailscale</code> → <code>/var/apps/tailscale/target/bin/tailscale</code></td>
+</tr>
+<tr>
+<td>数据目录</td>
+<td><code>/var/apps/tailscale/var</code> → <code>/vol1/@appdata/tailscale</code>，放 <code>tailscaled.state</code>、<code>.sock</code>、<code>.pid</code></td>
+</tr>
+<tr>
+<td>日志</td>
+<td><code>.../var/logs/tailscaled.log</code>、<code>lifecycle.log</code></td>
+</tr>
+<tr>
+<td>虚拟网卡</td>
+<td><code>tailscale0</code>（需要 <code>/dev/net/tun</code>）</td>
+</tr>
+<tr>
+<td>直连端口</td>
+<td>UDP 41641</td>
+</tr>
+</tbody></table>
+<p><code>config/privilege</code> 必须是 <code>run-as: root</code>，因为 tailscaled 要创建 TUN 网卡、改路由和 iptables。数据目录最终是 root 700，所以后面敲 <code>tailscale</code> 命令都要带 <code>sudo</code>。</p>
+<h3 id="cmd-main-的关键逻辑"><a href="#cmd-main-的关键逻辑" class="headerlink" title="cmd&#x2F;main 的关键逻辑"></a>cmd&#x2F;main 的关键逻辑</h3><p>生命周期脚本约定：<code>start</code> &#x2F; <code>stop</code> 成功返回 0，<code>status</code> 运行中返回 0、未运行返回 3。核心逻辑：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line"><span class="function"><span class="title">detect_arch</span></span>() &#123;</span><br><span class="line">  <span class="keyword">case</span> <span class="string">&quot;<span class="subst">$(uname -m)</span>&quot;</span> <span class="keyword">in</span></span><br><span class="line">    aarch64|arm64) <span class="built_in">echo</span> arm64 ;;</span><br><span class="line">    x86_64|amd64)  <span class="built_in">echo</span> amd64 ;;</span><br><span class="line">    *) <span class="built_in">echo</span> <span class="string">&quot;&quot;</span> ;;</span><br><span class="line">  <span class="keyword">esac</span></span><br><span class="line">&#125;</span><br><span class="line">ARCH=<span class="string">&quot;<span class="subst">$(detect_arch)</span>&quot;</span></span><br><span class="line">BIN_DIR=<span class="string">&quot;<span class="variable">$&#123;APP_DIR&#125;</span>/<span class="variable">$&#123;ARCH&#125;</span>&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="comment"># 没有 /dev/net/tun 时先尝试 modprobe，再兜底 mknod</span></span><br><span class="line"><span class="function"><span class="title">ensure_tun</span></span>() &#123;</span><br><span class="line">  [ -c /dev/net/tun ] &amp;&amp; <span class="built_in">return</span> 0</span><br><span class="line">  modprobe tun 2&gt;/dev/null || <span class="literal">true</span></span><br><span class="line">  [ -c /dev/net/tun ] &amp;&amp; <span class="built_in">return</span> 0</span><br><span class="line">  <span class="built_in">mkdir</span> -p /dev/net</span><br><span class="line">  <span class="built_in">mknod</span> /dev/net/tun c 10 200 2&gt;/dev/null || <span class="literal">true</span></span><br><span class="line">  <span class="built_in">chmod</span> 600 /dev/net/tun 2&gt;/dev/null || <span class="literal">true</span></span><br><span class="line">  [ -c /dev/net/tun ]</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line"><span class="built_in">nohup</span> <span class="string">&quot;<span class="variable">$&#123;BIN_DIR&#125;</span>/tailscaled&quot;</span> \</span><br><span class="line">  --state=<span class="string">&quot;<span class="variable">$&#123;STATE_FILE&#125;</span>&quot;</span> \</span><br><span class="line">  --socket=<span class="string">&quot;<span class="variable">$&#123;SOCKET_FILE&#125;</span>&quot;</span> \</span><br><span class="line">  --tun=<span class="string">&quot;<span class="variable">$&#123;TUN_NAME&#125;</span>&quot;</span> \</span><br><span class="line">  --port=<span class="string">&quot;<span class="variable">$&#123;PORT&#125;</span>&quot;</span> &gt;&gt; <span class="string">&quot;<span class="variable">$&#123;LOG_FILE&#125;</span>&quot;</span> 2&gt;&amp;1 &amp;</span><br><span class="line"><span class="built_in">echo</span> $! &gt; <span class="string">&quot;<span class="variable">$&#123;PID_FILE&#125;</span>&quot;</span></span><br></pre></td></tr></table></figure>
+
+<p>启动后会轮询最多 10 秒等 socket 文件出现；启动失败时把应用目录、数据目录、架构、uid、<code>/dev/net/tun</code> 是否存在，以及 <code>tailscaled.log</code> 和 <code>lifecycle.log</code> 的末尾 30 行写进 <code>TRIM_TEMP_LOGFILE</code>，这样应用中心弹窗里能直接看到原因。<code>stop</code> 先发 TERM 再兜底 KILL，<code>upgrade_init</code> 和 <code>uninstall_init</code> 都会先调一次 <code>main stop</code>，避免旧进程占着 UDP 41641 和 <code>tailscale0</code>。</p>
+<h2 id="二、打包脚本：零依赖，Windows-上也能跑"><a href="#二、打包脚本：零依赖，Windows-上也能跑" class="headerlink" title="二、打包脚本：零依赖，Windows 上也能跑"></a>二、打包脚本：零依赖，Windows 上也能跑</h2><p><code>scripts/build-fpk.mjs</code> 只用 Node 内置模块：自己写一个极简 ustar tar 头（<code>octal</code> + <code>tarHeader</code> + 512 字节对齐），用 <code>zlib.gzipSync(..., { level: 9 })</code> 先压出 <code>app.tgz</code>，再把 <code>manifest</code>、<code>app.tgz</code>、<code>cmd/</code>、<code>config/</code>、<code>wizard/</code> 和图标打成一个外层 tar.gz。构建结果：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">[build-fpk] tailscale_1.106.6-3_all.fpk  75.35 MB</span><br><span class="line">[build-fpk]   app.tgz md5 = 514132f53d15f12a573260c4a09ff5e0</span><br><span class="line">[build-fpk]   fpk sha256 = e5fde909e26583980e190e4a8d65ceac78dde55ad8e4c21a9f2a6a5651c3d93b</span><br><span class="line">[build-fpk]   平台=all  版本=1.106.6-3</span><br></pre></td></tr></table></figure>
+
+<p>在 Windows 上构建踩了三个坑：</p>
+<h3 id="坑-1：Node-22-的-fs-cpSync-递归复制目录会原生崩溃"><a href="#坑-1：Node-22-的-fs-cpSync-递归复制目录会原生崩溃" class="headerlink" title="坑 1：Node 22 的 fs.cpSync 递归复制目录会原生崩溃"></a>坑 1：Node 22 的 <code>fs.cpSync</code> 递归复制目录会原生崩溃</h3><p>第一次运行 <code>node scripts/build-fpk.mjs</code> 直接退出，退出码 <code>-1073740791</code>（<code>0xC0000409</code>）。加日志后定位到：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">[dbg] packing app.tgz ...</span><br><span class="line">[dbg] app.tgz done 37900095</span><br><span class="line">exit=-1073740791</span><br></pre></td></tr></table></figure>
+
+<p>单测 <code>fs.cpSync(&#39;fpk/cmd&#39;, stage)</code> 也复现崩溃，而 <code>zlib.gzipSync</code> 处理 70 MB 缓冲完全正常。最后把 <code>fs.cpSync</code> 换成自己写的递归复制：</p>
+<figure class="highlight js"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">function</span> <span class="title function_">copyDir</span>(<span class="params">src, dest</span>) &#123;</span><br><span class="line">  fs.<span class="title function_">mkdirSync</span>(dest, &#123; <span class="attr">recursive</span>: <span class="literal">true</span> &#125;);</span><br><span class="line">  <span class="keyword">for</span> (<span class="keyword">const</span> item <span class="keyword">of</span> fs.<span class="title function_">readdirSync</span>(src, &#123; <span class="attr">withFileTypes</span>: <span class="literal">true</span> &#125;)) &#123;</span><br><span class="line">    <span class="keyword">const</span> s = path.<span class="title function_">join</span>(src, item.<span class="property">name</span>);</span><br><span class="line">    <span class="keyword">const</span> d = path.<span class="title function_">join</span>(dest, item.<span class="property">name</span>);</span><br><span class="line">    <span class="keyword">if</span> (item.<span class="title function_">isDirectory</span>()) <span class="title function_">copyDir</span>(s, d);</span><br><span class="line">    <span class="keyword">else</span> <span class="keyword">if</span> (item.<span class="title function_">isFile</span>()) fs.<span class="title function_">copyFileSync</span>(s, d);</span><br><span class="line">  &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+
+<h3 id="坑-2：Windows-写出的脚本带-CRLF"><a href="#坑-2：Windows-写出的脚本带-CRLF" class="headerlink" title="坑 2：Windows 写出的脚本带 CRLF"></a>坑 2：Windows 写出的脚本带 CRLF</h3><p>从 Windows 编辑 <code>cmd/</code> 里的脚本很容易带 <code>\r\n</code>，打进包后在飞牛上会变成 <code>/bin/bash^M: bad interpreter</code>。打包脚本现在会在打包前扫描 <code>cmd/</code>、<code>wizard/</code> 和 <code>vendor/tailscale/bin/tailscale</code>，发现 <code>\r\n</code> 就报错退出，必须全部是 LF 才继续。</p>
+<h3 id="坑-3：下载官方静态包要走代理"><a href="#坑-3：下载官方静态包要走代理" class="headerlink" title="坑 3：下载官方静态包要走代理"></a>坑 3：下载官方静态包要走代理</h3><p>本机直连 <code>pkgs.tailscale.com</code> 会 TLS reset，Docker Hub 查询也会超时；下载两个官方 tgz 时用了本地代理：</p>
+<figure class="highlight powershell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">curl.exe <span class="literal">-sS</span> <span class="literal">-m</span> <span class="number">300</span> <span class="literal">-x</span> http://<span class="number">127.0</span>.<span class="number">0.1</span>:<span class="number">7897</span> <span class="literal">-L</span> <span class="string">&quot;https://pkgs.tailscale.com/stable/tailscale_1.106.6_arm64.tgz&quot;</span> <span class="literal">-o</span> ts_arm64.tgz</span><br><span class="line">curl.exe <span class="literal">-sS</span> <span class="literal">-m</span> <span class="number">300</span> <span class="literal">-x</span> http://<span class="number">127.0</span>.<span class="number">0.1</span>:<span class="number">7897</span> <span class="literal">-L</span> <span class="string">&quot;https://pkgs.tailscale.com/stable/tailscale_1.106.6_amd64.tgz&quot;</span> <span class="literal">-o</span> ts_amd64.tgz</span><br></pre></td></tr></table></figure>
+
+<p>解压后把两个架构的 <code>tailscale</code>、<code>tailscaled</code> 分别放进 <code>vendor/tailscale/arm64/</code> 和 <code>vendor/tailscale/amd64/</code>。这一步只是素材准备，之后重新打包就是离线操作，<code>node scripts/build-fpk.mjs</code> 默认产出 <code>dist/tailscale_&lt;版本&gt;_all.fpk</code>。</p>
+<h2 id="三、第一次安装：装得上，但-ts-up-找不到-socket"><a href="#三、第一次安装：装得上，但-ts-up-找不到-socket" class="headerlink" title="三、第一次安装：装得上，但 ts up 找不到 socket"></a>三、第一次安装：装得上，但 <code>ts up</code> 找不到 socket</h2><p>第一版 <code>tailscale_1.106.6_arm.fpk</code>（<code>platform = arm</code>）在应用中心安装成功，向导也弹出来了，但执行登录时：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">$ sudo /var/apps/tailscale/target/ts up</span><br><span class="line">failed to connect to local tailscaled (which appears to be running as tailscaled, pid 103290).</span><br><span class="line">Got error: Failed to connect to local Tailscale daemon for /localapi/v0/status; not running?</span><br><span class="line">Error: dial unix /var/apps/tailscale/target/../var/tailscaled.sock: connect: no such file or directory</span><br></pre></td></tr></table></figure>
+
+<p>进程明明活着（pid 103290），socket 却说没找到。按下面的命令把现场翻出来：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> ps -o pid,args -p 103290</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">ls</span> -la /var/apps/tailscale /var/apps/tailscale/var /var/apps/tailscale/var/logs</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">tail</span> -n 30 /var/apps/tailscale/var/logs/tailscaled.log</span><br><span class="line"><span class="built_in">sudo</span> find / -xdev \( -name <span class="string">&#x27;tailscaled.sock&#x27;</span> -o -name <span class="string">&#x27;tailscaled.state&#x27;</span> \) 2&gt;/dev/null</span><br><span class="line"><span class="built_in">sudo</span> ss -xlnp | grep -i tailscale</span><br></pre></td></tr></table></figure>
+
+<p>关键输出：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">/vol1/@appcenter/tailscale/tailscaled --state=/vol1/@appdata/tailscale/tailscaled.state --socket=/vol1/@appdata/tailscale/tailscaled.sock ...</span><br><span class="line">lrwxrwxrwx /var/apps/tailscale/var -&gt; /vol1/@appdata/tailscale</span><br><span class="line">lrwxrwxrwx /var/apps/tailscale/target -&gt; /vol1/@appcenter/tailscale</span><br><span class="line">u_str LISTEN ... /vol1/@appdata/tailscale/tailscaled.sock</span><br></pre></td></tr></table></figure>
+
+<p>tailscaled 本身完全正常，socket 就在 <code>/vol1/@appdata/tailscale/tailscaled.sock</code>；错的是包装脚本里 <code>target/../var</code> 这种写法：</p>
+<ul>
+<li><code>/var/apps/tailscale/target</code> 是软链，指向 <code>/vol1/@appcenter/tailscale</code>；</li>
+<li>路径解析时先展开 <code>target</code>，再处理 <code>..</code>，于是 <code>target/..</code> 落到 <code>/vol1/@appcenter</code>，再加 <code>var</code> 就变成 <code>/vol1/@appcenter/var/tailscaled.sock</code>，这个目录当然不存在；</li>
+<li>而 <code>/var/apps/tailscale/var</code> 自己也是软链，最终指向 <code>/vol1/@appdata/tailscale</code>。</li>
+</ul>
+<p>另外，fnOS 钩子拿到的 <code>TRIM_APPDEST</code> 是 <code>/vol1/@appcenter/tailscale</code>、<code>TRIM_PKGVAR</code> 是 <code>/vol1/@appdata/tailscale</code>，都是物理路径，不带 <code>/target</code> 后缀，也不依赖 <code>/var/apps/&lt;app&gt;</code> 这层软链。</p>
+<p><strong>修复方式</strong>：包装脚本先 <code>readlink -f &quot;$0&quot;</code> 取物理路径，再向上推；socket 优先用绝对路径 <code>/var/apps/tailscale/var/tailscaled.sock</code>，不存在再按物理路径推导。<code>upgrade_init</code> &#x2F; <code>uninstall_init</code> 里同样的 <code>../cmd/main</code> 也改成按脚本自身目录定位：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">HERE=<span class="string">&quot;<span class="subst">$(cd <span class="string">&quot;<span class="subst">$(dirname <span class="string">&quot;<span class="variable">$0</span>&quot;</span>)</span>&quot;</span> &amp;&amp; pwd)</span>&quot;</span></span><br><span class="line"><span class="string">&quot;<span class="variable">$&#123;HERE&#125;</span>/main&quot;</span> stop 2&gt;/dev/null || <span class="literal">true</span></span><br></pre></td></tr></table></figure>
+
+<p>新包重新安装之前，也可以先带 <code>--socket</code> 直接登录，不用等重装：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> /var/apps/tailscale/target/tailscale --socket=/var/apps/tailscale/var/tailscaled.sock up</span><br></pre></td></tr></table></figure>
+
+<p>终端会打印 <code>https://login.tailscale.com/...</code> 授权链接，浏览器打开登录后：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> /var/apps/tailscale/target/tailscale --socket=/var/apps/tailscale/var/tailscaled.sock status</span><br><span class="line"><span class="built_in">sudo</span> /var/apps/tailscale/target/tailscale --socket=/var/apps/tailscale/var/tailscaled.sock ip -4</span><br></pre></td></tr></table></figure>
+
+<p>登录成功后 <code>fn-oes</code> 上线，拿到 <code>100.100.10.78</code>。顺便说明：旧包不重装也能继续用，登录状态已经写进 <code>tailscaled.state</code>，重启后应用中心调用的还是同一个 <code>cmd/main start</code>；不重装的区别只是 <code>ts</code> 快捷命令找不到 socket，以及将来升级 &#x2F; 卸载时可能停不掉旧进程。</p>
+<h2 id="四、把命令收口成-tailscale：自动软链-包装脚本"><a href="#四、把命令收口成-tailscale：自动软链-包装脚本" class="headerlink" title="四、把命令收口成 tailscale：自动软链 + 包装脚本"></a>四、把命令收口成 <code>tailscale</code>：自动软链 + 包装脚本</h2><p>接下来把命令入口规范化：<strong>安装后自动建立 <code>/usr/local/bin/tailscale</code> 软链，后续直接用完整命令 <code>tailscale status</code> &#x2F; <code>tailscale ping fn-8100t</code>，不用 <code>ts</code> 这种缩写</strong>。</p>
+<h3 id="包装脚本-vendor-tailscale-bin-tailscale"><a href="#包装脚本-vendor-tailscale-bin-tailscale" class="headerlink" title="包装脚本 vendor/tailscale/bin/tailscale"></a>包装脚本 <code>vendor/tailscale/bin/tailscale</code></h3><p>应用目录里放一个几百字节的 shell 包装脚本，负责按架构选真正的二进制并自动补 <code>--socket</code>：</p>
+<figure class="highlight sh"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">#!/bin/sh</span></span><br><span class="line"><span class="comment"># Tailscale 命令行包装（x86 / arm 通用）</span></span><br><span class="line">SELF=<span class="string">&quot;<span class="subst">$(readlink -f <span class="string">&quot;<span class="variable">$0</span>&quot;</span> 2&gt;/dev/null || echo <span class="string">&quot;<span class="variable">$0</span>&quot;</span>)</span>&quot;</span></span><br><span class="line">DIR=<span class="string">&quot;<span class="subst">$(cd <span class="string">&quot;<span class="subst">$(dirname <span class="string">&quot;<span class="variable">$SELF</span>&quot;</span>)</span>&quot;</span> &amp;&amp; pwd -P)</span>&quot;</span></span><br><span class="line">ROOT=<span class="string">&quot;<span class="subst">$(dirname <span class="string">&quot;<span class="variable">$DIR</span>&quot;</span>)</span>&quot;</span></span><br><span class="line"><span class="keyword">case</span> <span class="string">&quot;<span class="subst">$(uname -m)</span>&quot;</span> <span class="keyword">in</span></span><br><span class="line">  aarch64|arm64) ARCH=arm64 ;;</span><br><span class="line">  x86_64|amd64)  ARCH=amd64 ;;</span><br><span class="line">  *) <span class="built_in">echo</span> <span class="string">&quot;tailscale: 不支持的架构 <span class="subst">$(uname -m)</span>&quot;</span> &gt;&amp;2; <span class="built_in">exit</span> 1 ;;</span><br><span class="line"><span class="keyword">esac</span></span><br><span class="line">REAL=<span class="string">&quot;<span class="variable">$ROOT</span>/<span class="variable">$ARCH</span>/tailscale&quot;</span></span><br><span class="line">SOCK=<span class="string">&quot;<span class="variable">$&#123;TS_SOCKET:-/var/apps/tailscale/var/tailscaled.sock&#125;</span>&quot;</span></span><br><span class="line"><span class="keyword">if</span> [ ! -S <span class="string">&quot;<span class="variable">$SOCK</span>&quot;</span> ]; <span class="keyword">then</span></span><br><span class="line">  SOCK=<span class="string">&quot;<span class="subst">$(dirname <span class="string">&quot;<span class="subst">$(dirname <span class="string">&quot;<span class="variable">$ROOT</span>&quot;</span>)</span>&quot;</span>)</span>/@appdata/tailscale/tailscaled.sock&quot;</span></span><br><span class="line"><span class="keyword">fi</span></span><br><span class="line"><span class="built_in">exec</span> <span class="string">&quot;<span class="variable">$REAL</span>&quot;</span> --socket=<span class="string">&quot;<span class="variable">$SOCK</span>&quot;</span> <span class="string">&quot;<span class="variable">$@</span>&quot;</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="安装-升级-卸载的软链处理"><a href="#安装-升级-卸载的软链处理" class="headerlink" title="安装 &#x2F; 升级 &#x2F; 卸载的软链处理"></a>安装 &#x2F; 升级 &#x2F; 卸载的软链处理</h3><p><code>install_callback</code> 与 <code>upgrade_callback</code> 里：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">chmod</span> 755 <span class="string">&quot;<span class="variable">$&#123;APP_DIR&#125;</span>/bin/tailscale&quot;</span> 2&gt;/dev/null || <span class="literal">true</span></span><br><span class="line"><span class="built_in">mkdir</span> -p /usr/local/bin 2&gt;/dev/null || <span class="literal">true</span></span><br><span class="line"><span class="comment"># 已有普通文件（比如命令行版留下的）先备份，避免直接覆盖</span></span><br><span class="line"><span class="keyword">if</span> [ -e /usr/local/bin/tailscale ] &amp;&amp; [ ! -L /usr/local/bin/tailscale ]; <span class="keyword">then</span></span><br><span class="line">  <span class="built_in">mv</span> -f /usr/local/bin/tailscale /usr/local/bin/tailscale.bak.$(<span class="built_in">date</span> +%Y%m%d%H%M%S) 2&gt;/dev/null || <span class="literal">true</span></span><br><span class="line"><span class="keyword">fi</span></span><br><span class="line"><span class="built_in">ln</span> -sfn <span class="string">&quot;<span class="variable">$&#123;APP_DIR&#125;</span>/bin/tailscale&quot;</span> /usr/local/bin/tailscale 2&gt;/dev/null || <span class="literal">true</span></span><br></pre></td></tr></table></figure>
+
+<p><code>uninstall_callback</code> 只删指向本应用的软链，避免误删用户自己装的 tailscale：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">if</span> [ -L /usr/local/bin/tailscale ]; <span class="keyword">then</span></span><br><span class="line">  <span class="keyword">case</span> <span class="string">&quot;<span class="subst">$(readlink /usr/local/bin/tailscale 2&gt;/dev/null)</span>&quot;</span> <span class="keyword">in</span></span><br><span class="line">    *apps/tailscale/target/bin/tailscale|*/@appcenter/tailscale/bin/tailscale) <span class="built_in">rm</span> -f /usr/local/bin/tailscale ;;</span><br><span class="line">  <span class="keyword">esac</span></span><br><span class="line"><span class="keyword">fi</span></span><br></pre></td></tr></table></figure>
+
+<p>装完验证：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">lrwxrwxrwx 1 root root 40 Dec 23 18:14 /usr/local/bin/tailscale -&gt; /vol1/@appcenter/tailscale/bin/tailscale</span><br><span class="line">...</span><br><span class="line">pong from fn-8100t (100.100.10.77) via 192.168.10.77:41641 in 1ms</span><br></pre></td></tr></table></figure>
+
+<h3 id="版本演进"><a href="#版本演进" class="headerlink" title="版本演进"></a>版本演进</h3><table>
+<thead>
+<tr>
+<th>版本</th>
+<th>改动</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>1.106.6</code></td>
+<td>首个版本，仅 arm64，内置 <code>target/ts</code> 包装</td>
+</tr>
+<tr>
+<td><code>1.106.6-1</code></td>
+<td>修复 socket 路径：<code>readlink -f</code> 取物理路径 &#x2F; 优先绝对路径；<code>upgrade_init</code>、<code>uninstall_init</code> 改用 <code>HERE</code> 定位 <code>cmd/main</code></td>
+</tr>
+<tr>
+<td><code>1.106.6-2</code></td>
+<td>去掉 <code>ts</code>，改为 <code>bin/tailscale</code> 包装脚本；安装 &#x2F; 升级自动软链 <code>/usr/local/bin/tailscale</code>；卸载只清理自家软链</td>
+</tr>
+<tr>
+<td><code>1.106.6-3</code></td>
+<td><code>platform = all</code>，同时内含 arm64 + amd64；运行时按 <code>uname -m</code> 选架构；安装时已有普通文件先备份</td>
+</tr>
+</tbody></table>
+<h2 id="五、v1-106-6-3：一个包同时覆盖-ARM-和-x86"><a href="#五、v1-106-6-3：一个包同时覆盖-ARM-和-x86" class="headerlink" title="五、v1.106.6-3：一个包同时覆盖 ARM 和 x86"></a>五、v1.106.6-3：一个包同时覆盖 ARM 和 x86</h2><p>通用包的做法很直接：</p>
+<ul>
+<li><code>fpk/manifest</code>：<code>platform = all</code>，版本 <code>1.106.6-3</code>；</li>
+<li><code>vendor/tailscale/arm64/</code> 与 <code>amd64/</code> 各放一套官方 1.106.6 二进制（arm64：<code>tailscale</code> 32.1 MB、<code>tailscaled</code> 41.6 MB；amd64：<code>tailscale</code> 34.5 MB、<code>tailscaled</code> 44.6 MB）；</li>
+<li><code>app.tgz</code> 内就是 <code>arm64/</code>、<code>amd64/</code>、<code>bin/</code> 三个目录，最终 fpk 75.35 MB；</li>
+<li><code>cmd/main</code> 通过 <code>detect_arch</code> 取 <code>BIN_DIR=&quot;${APP_DIR}/${ARCH}&quot;</code>，启动日志里带上 <code>arch=arm64</code> 或 <code>arch=amd64</code>；</li>
+<li><code>install_init</code> 接受 <code>aarch64|arm64|x86_64|amd64</code>，其他架构直接报错退出，并检查 <code>id -u</code> 是否为 0；</li>
+<li><code>build-fpk.mjs</code> 的默认 <code>--platform</code> 改成 <code>all</code>，允许 <code>all / arm / x86</code>。</li>
+</ul>
+<p>ARM 那台直接用通用包覆盖升级即可，升级后仍是原来的节点身份，<code>/usr/local/bin/tailscale</code> 软链也会自动重建。</p>
+<h2 id="六、x86-迁移：从命令行版-Tailscale-换到-fpk，不重新登录"><a href="#六、x86-迁移：从命令行版-Tailscale-换到-fpk，不重新登录" class="headerlink" title="六、x86 迁移：从命令行版 Tailscale 换到 fpk，不重新登录"></a>六、x86 迁移：从命令行版 Tailscale 换到 fpk，不重新登录</h2><p>x86 的 fn-8100t 之前是用命令行方式装的 Tailscale（systemd 服务 + 二进制），节点状态在 <code>/var/lib/tailscale/tailscaled.state</code>。迁到 fpk 的关键是先把状态文件放到 fpk 的数据目录，fnOS 安装时不会清空已有的 appdata。</p>
+<h3 id="第-1-步：备份状态文件"><a href="#第-1-步：备份状态文件" class="headerlink" title="第 1 步：备份状态文件"></a>第 1 步：备份状态文件</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">mkdir</span> -p /vol1/@appdata/tailscale</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">cp</span> -a /var/lib/tailscale/tailscaled.state /vol1/@appdata/tailscale/tailscaled.state</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">ls</span> -l /vol1/@appdata/tailscale/</span><br></pre></td></tr></table></figure>
+
+<p>输出 <code>-rw------- 1 root root 2586 Nov 23 16:22 tailscaled.state</code>。日期是旧的不用担心，<code>cp -a</code> 保留了原 mtime。</p>
+<h3 id="第-2-步：停止并卸载命令行版"><a href="#第-2-步：停止并卸载命令行版" class="headerlink" title="第 2 步：停止并卸载命令行版"></a>第 2 步：停止并卸载命令行版</h3><figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> systemctl <span class="built_in">disable</span> --now tailscaled</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -rf /etc/systemd/system/tailscaled.service /etc/systemd/system/tailscaled.service.d</span><br><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -f /etc/default/tailscaled /usr/sbin/tailscaled /usr/bin/tailscale /usr/local/bin/tailscale /usr/local/sbin/tailscaled</span><br><span class="line"><span class="built_in">sudo</span> systemctl daemon-reload</span><br><span class="line"><span class="built_in">sudo</span> systemctl reset-failed tailscaled 2&gt;/dev/null</span><br><span class="line"></span><br><span class="line"><span class="built_in">which</span> -a tailscale tailscaled; systemctl is-active tailscaled; ps aux | grep -i tailscale | grep -v grep</span><br></pre></td></tr></table></figure>
+
+<p><code>which</code> 和进程列表都没输出，但 <code>systemctl is-active tailscaled</code> 仍显示 <code>inactive</code>，<code>systemctl cat tailscaled</code> 还能看到：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"># /lib/systemd/system/tailscaled.service</span><br><span class="line">[Unit]</span><br><span class="line">Description=Tailscale node agent</span><br></pre></td></tr></table></figure>
+
+<p>说明系统里还留着 unit 文件，补删一次：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">sudo</span> <span class="built_in">rm</span> -f /lib/systemd/system/tailscaled.service</span><br><span class="line"><span class="built_in">sudo</span> systemctl daemon-reload</span><br><span class="line"><span class="built_in">sudo</span> systemctl reset-failed tailscaled 2&gt;/dev/null</span><br><span class="line">systemctl <span class="built_in">cat</span> tailscaled 2&gt;&amp;1 | <span class="built_in">head</span> -2</span><br></pre></td></tr></table></figure>
+
+<p>看到 <code>No files found for tailscaled.service.</code> 就干净了。</p>
+<h3 id="第-3-步：安装-fpk-并验证"><a href="#第-3-步：安装-fpk-并验证" class="headerlink" title="第 3 步：安装 fpk 并验证"></a>第 3 步：安装 fpk 并验证</h3><p>在飞牛桌面打开 <strong>应用中心 → 手动安装</strong>，选择 <code>tailscale_1.106.6-3_all.fpk</code>。装完执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="built_in">ls</span> -l /usr/local/bin/tailscale</span><br><span class="line"><span class="built_in">sudo</span> tailscale status</span><br><span class="line"><span class="built_in">sudo</span> tailscale ping fn-oes</span><br></pre></td></tr></table></figure>
+
+<p>结果：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">lrwxrwxrwx 1 root root 40 Dec 23 18:54 /usr/local/bin/tailscale -&gt; /vol1/@appcenter/tailscale/bin/tailscale</span><br><span class="line">100.100.10.77  fn-8100t    szjmhxd@  linux  -</span><br><span class="line">...</span><br><span class="line"># Health check:</span><br><span class="line">#     - Tailscale is starting. Please wait.</span><br><span class="line">pong from fn-oes (100.100.10.78) via 192.168.10.78:41641 in 3ms</span><br></pre></td></tr></table></figure>
+
+<p>几点说明：</p>
+<ul>
+<li>节点仍然是原来的 <code>fn-8100t</code>（<code>100.100.10.77</code>），状态文件已沿用，<strong>没有重新登录</strong>；</li>
+<li><code>Tailscale is starting. Please wait.</code> 是刚启动时的瞬时健康提示，过几秒会消失；</li>
+<li>如果 <code>status</code> 显示 <code>NeedsLogin</code>，说明状态文件没接上，执行 <code>sudo tailscale up</code> 重新登录即可；</li>
+<li>确认新版本可用后，旧目录可以清掉：<code>sudo rm -rf /var/lib/tailscale</code>。</li>
+</ul>
+<h2 id="七、踩坑清单"><a href="#七、踩坑清单" class="headerlink" title="七、踩坑清单"></a>七、踩坑清单</h2><table>
+<thead>
+<tr>
+<th>现象</th>
+<th>原因</th>
+<th>处理</th>
+</tr>
+</thead>
+<tbody><tr>
+<td><code>dial unix .../target/../var/tailscaled.sock: no such file</code></td>
+<td><code>target</code> 是软链，<code>..</code> 会先展开软链落到 <code>/vol1/@appcenter/var</code></td>
+<td>包装脚本用 <code>readlink -f</code> 取物理路径，socket 优先用 <code>/var/apps/tailscale/var/tailscaled.sock</code></td>
+</tr>
+<tr>
+<td>升级 &#x2F; 卸载停不掉旧进程</td>
+<td>同样用了 <code>../cmd/main</code> 这种跨软链路径</td>
+<td><code>HERE=&quot;$(cd &quot;$(dirname &quot;$0&quot;)&quot; &amp;&amp; pwd)&quot;</code> 后执行 <code>&quot;${HERE}/main&quot; stop</code></td>
+</tr>
+<tr>
+<td>每次都要敲一长串 <code>--socket=...</code></td>
+<td>没有统一命令入口</td>
+<td>应用内放 <code>bin/tailscale</code> 包装脚本，安装时软链到 <code>/usr/local/bin/tailscale</code></td>
+</tr>
+<tr>
+<td><code>fs.cpSync</code> 崩溃，退出码 <code>-1073740791</code></td>
+<td>Node 22（Windows）递归复制目录的原生崩溃</td>
+<td>自己写 <code>readdirSync</code> + <code>copyFileSync</code> 递归复制</td>
+</tr>
+<tr>
+<td><code>/bin/bash^M</code>、<code>bad interpreter</code></td>
+<td>Windows 写出的脚本是 CRLF</td>
+<td>打包前扫描 <code>cmd/</code>、<code>wizard/</code>、包装脚本是否含 <code>\r\n</code></td>
+</tr>
+<tr>
+<td><code>platform=arm</code> 的包装到 x86 不兼容</td>
+<td>manifest 只声明了 arm</td>
+<td><code>platform = all</code> + 两套二进制 + 运行时 <code>uname -m</code></td>
+</tr>
+<tr>
+<td>命令行版的 <code>/usr/local/bin/tailscale</code> 被覆盖</td>
+<td>同路径已有普通文件</td>
+<td>安装前先备份为 <code>tailscale.bak.时间戳</code> 再建软链</td>
+</tr>
+<tr>
+<td>卸载后误删自己另装的 tailscale</td>
+<td>无条件 <code>rm /usr/local/bin/tailscale</code></td>
+<td>只删除指向本应用目录的软链</td>
+</tr>
+<tr>
+<td><code>systemctl is-active</code> 仍显示 inactive</td>
+<td>系统自带 <code>/lib/systemd/system/tailscaled.service</code> 还在</td>
+<td>连 <code>/lib/systemd/system/</code> 下的 unit 一起删，再 <code>daemon-reload</code></td>
+</tr>
+<tr>
+<td>装完显示 <code>NeedsLogin</code></td>
+<td>state 没带过去</td>
+<td>停旧服务前先 <code>cp -a /var/lib/tailscale/tailscaled.state /vol1/@appdata/tailscale/</code></td>
+</tr>
+<tr>
+<td><code>Tailscale is starting. Please wait.</code></td>
+<td>刚启动的瞬时提示</td>
+<td>等几秒再看</td>
+</tr>
+</tbody></table>
+<h2 id="八、要点回顾"><a href="#八、要点回顾" class="headerlink" title="八、要点回顾"></a>八、要点回顾</h2><ul>
+<li><strong>fpk 结构</strong>：manifest（含 app.tgz 的 md5 <code>checksum</code>）+ app.tgz + <code>cmd/</code> 生命周期脚本 + <code>config/privilege</code>（root）+ <code>wizard/</code> + 两张 ICON；无 UI 服务可以不要 <code>ui/</code> 和桌面入口字段。</li>
+<li><strong>软链接是 fnOS 打包的头号坑</strong>：<code>/var/apps/&lt;app&gt;/target</code>、<code>var</code>、<code>etc</code> 都是软链，脚本里不要写 <code>target/../var</code>；用 <code>readlink -f</code> 或直接用 <code>TRIM_PKGDEST</code> &#x2F; <code>TRIM_PKGVAR</code> 物理路径。</li>
+<li><strong>命令入口做成对称的</strong>：安装 &#x2F; 升级自动建 <code>/usr/local/bin/tailscale</code> 软链，卸载只删指向本应用的链接；包装脚本自动带 <code>--socket</code>，对外统一完整命令名，不做缩写。</li>
+<li><strong>通用包 &#x3D; platform&#x3D;all + 两套二进制 + 运行时 <code>uname -m</code> 选择</strong>；升级或迁移时保持数据目录 <code>/vol1/@appdata/tailscale</code> 不变，登录状态就不会丢。</li>
+</ul>
+<p>常用命令速查：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 重新打包（替换 vendor 下两个架构的二进制，改 manifest 的 version / changelog 后）</span></span><br><span class="line">node scripts/build-fpk.mjs</span><br><span class="line"></span><br><span class="line"><span class="comment"># 安装后</span></span><br><span class="line"><span class="built_in">sudo</span> tailscale status</span><br><span class="line"><span class="built_in">sudo</span> tailscale ip -4</span><br><span class="line"><span class="built_in">sudo</span> tailscale ping fn-8100t</span><br></pre></td></tr></table></figure></article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io">十早九木</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://szjmhxd.github.io/posts/6b6590c1/">https://szjmhxd.github.io/posts/6b6590c1/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://szjmhxd.github.io" target="_blank">十早九木のBlog</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/%E9%A3%9E%E7%89%9BfnOS/">飞牛fnOS</a><a class="post-meta__tags" href="/tags/NAS/">NAS</a><a class="post-meta__tags" href="/tags/Tailscale/">Tailscale</a><a class="post-meta__tags" href="/tags/fpk/">fpk</a><a class="post-meta__tags" href="/tags/%E6%89%93%E5%8C%85/">打包</a></div><div class="post-share"><div class="social-share" data-image="/posts/6b6590c1/cover.svg" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related" href="/posts/71af1813/" title="把密钥从代码里请出去：一次阿里云 AK 轮换与 OSS 动态签名改造"><img class="cover" src="/posts/71af1813/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">把密钥从代码里请出去：一次阿里云 AK 轮换与 OSS 动态签名改造</div></div><div class="info-2"><div class="info-item-1">从一次真实的老项目密钥治理出发：盘点阿里云服务与多套 AK、把散落配置收口到数据库、 申请 RAM 子账号并轮换 OSS AK，却遇到历史签名 URL 落库导致图片全挂；最终改成统一响应动态签名， 并同步改造 PDF、Word、压缩包和独立证书工具。</div></div></div></a><a class="pagination-related" href="/posts/e9825456/" title="ARM 飞牛上用 Docker 部署 NPS 客户端 npc"><img class="cover" src="/posts/e9825456/cover.svg" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">ARM 飞牛上用 Docker 部署 NPS 客户端 npc</div></div><div class="info-2"><div class="info-item-1">在 OneThing Cloud OES（fnOS / aarch64）上用 Docker Compose 部署 NPS 客户端 npc：镜像选择、0.5 核 / 128M 资源限制、日志级别与连接验证。</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related" href="/posts/8c41f0a2/" title="米家回放台上架飞牛应用中心：从启用失败到原生 fpk 的踩坑复盘"><img class="cover" src="/posts/8c41f0a2/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-22</div><div class="info-item-2">米家回放台上架飞牛应用中心：从启用失败到原生 fpk 的踩坑复盘</div></div><div class="info-2"><div class="info-item-1">Xiaomi Camera Viewer 从 v1.5.0 到 v1.8.1 的飞牛 fnOS 上架实录：启用失败、共享目录、原生去 Docker、后台拉镜像、缓存完整性、统一网关 Socket 与 fnpack 签名。</div></div></div></a><a class="pagination-related" href="/posts/92626211/" title="用 Tailscale 组网：异地访问 NAS，从 375 KB&#x2F;s 到 4.9 MB&#x2F;s"><img class="cover" src="/posts/92626211/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-23</div><div class="info-item-2">用 Tailscale 组网：异地访问 NAS，从 375 KB&#x2F;s 到 4.9 MB&#x2F;s</div></div><div class="info-2"><div class="info-item-1">用 Tailscale 组网异地访问家里 NAS：从 nps 中转改为 P2P 打洞，再调 BBR 拥塞控制，同一文件传输从 3 小时降到 13 分钟的完整记录。</div></div></div></a><a class="pagination-related" href="/posts/52dd0173/" title="飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%"><img class="cover" src="/posts/52dd0173/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-22</div><div class="info-item-2">飞牛 NAS 体检与加固实录：从 CPU 压力 72% 到 2%</div></div><div class="info-2"><div class="info-item-1">一次系统化的 fnOS 体检：定位 NPS 客户端异常占用、清理回收站、收敛公网隧道与数据库账号、修复网卡协商到千兆，记录可复用的巡检命令。</div></div></div></a><a class="pagination-related" href="/posts/507eca1c/" title="飞牛 Fluxor 测速全红排障实录：mihomo 缺了 CAP_NET_ADMIN"><img class="cover" src="/posts/507eca1c/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-23</div><div class="info-item-2">飞牛 Fluxor 测速全红排障实录：mihomo 缺了 CAP_NET_ADMIN</div></div><div class="info-2"><div class="info-item-1">飞牛 fnOS ARM 上 Fluxor（内置 mihomo）的完整排障：GEOSITE 缺失、routing-mark 触发 SO_MARK EPERM、Tailscale 接管 DNS、后端卡死，四个问题逐一定位并修复。</div></div></div></a><a class="pagination-related" href="/posts/e9825456/" title="ARM 飞牛上用 Docker 部署 NPS 客户端 npc"><img class="cover" src="/posts/e9825456/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-23</div><div class="info-item-2">ARM 飞牛上用 Docker 部署 NPS 客户端 npc</div></div><div class="info-2"><div class="info-item-1">在 OneThing Cloud OES（fnOS / aarch64）上用 Docker Compose 部署 NPS 客户端 npc：镜像选择、0.5 核 / 128M 资源限制、日志级别与连接验证。</div></div></div></a><a class="pagination-related" href="/posts/f9ff99da/" title="飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入"><img class="cover" src="/posts/f9ff99da/cover.svg" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-21</div><div class="info-item-2">飞牛 NAS 自托管 Umami 访问统计：部署、NPS 穿透与 Hexo 接入</div></div><div class="info-2"><div class="info-item-1">在无公网 IP 的飞牛 NAS 上用 Docker 部署 Umami 3.5，经 NPS 和 HTTPS 反向代理暴露统计脚本，并接入 Hexo 与回放/热图。</div></div></div></a></div></div></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/avatar.webp" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">十早九木</div><div class="author-info-description">软件工程师 · 记录 NAS、Docker 与自托管的折腾日常</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">45</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">84</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">8</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/szjmhxd"><i class="fab fa-github"></i><span>访问 GitHub</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/szjmhxd" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="/atom.xml" target="_blank" title="RSS"><i class="fas fa-rss" style="color: #f26522;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到十早九木的技术笔记：NAS、Docker、自托管与前端折腾，踩过的坑都写在这里。</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%88%E8%AF%B4%E7%BB%93%E8%AE%BA"><span class="toc-number">1.</span> <span class="toc-text">先说结论</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81fpk-%E9%87%8C%E8%A3%85%E4%BA%86%E4%BB%80%E4%B9%88"><span class="toc-number">2.</span> <span class="toc-text">一、fpk 里装了什么</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#manifest"><span class="toc-number">2.1.</span> <span class="toc-text">manifest</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%90%E8%A1%8C%E6%97%B6%E8%B7%AF%E5%BE%84"><span class="toc-number">2.2.</span> <span class="toc-text">运行时路径</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#cmd-main-%E7%9A%84%E5%85%B3%E9%94%AE%E9%80%BB%E8%BE%91"><span class="toc-number">2.3.</span> <span class="toc-text">cmd&#x2F;main 的关键逻辑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%89%93%E5%8C%85%E8%84%9A%E6%9C%AC%EF%BC%9A%E9%9B%B6%E4%BE%9D%E8%B5%96%EF%BC%8CWindows-%E4%B8%8A%E4%B9%9F%E8%83%BD%E8%B7%91"><span class="toc-number">3.</span> <span class="toc-text">二、打包脚本：零依赖，Windows 上也能跑</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-1%EF%BC%9ANode-22-%E7%9A%84-fs-cpSync-%E9%80%92%E5%BD%92%E5%A4%8D%E5%88%B6%E7%9B%AE%E5%BD%95%E4%BC%9A%E5%8E%9F%E7%94%9F%E5%B4%A9%E6%BA%83"><span class="toc-number">3.1.</span> <span class="toc-text">坑 1：Node 22 的 fs.cpSync 递归复制目录会原生崩溃</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-2%EF%BC%9AWindows-%E5%86%99%E5%87%BA%E7%9A%84%E8%84%9A%E6%9C%AC%E5%B8%A6-CRLF"><span class="toc-number">3.2.</span> <span class="toc-text">坑 2：Windows 写出的脚本带 CRLF</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-3%EF%BC%9A%E4%B8%8B%E8%BD%BD%E5%AE%98%E6%96%B9%E9%9D%99%E6%80%81%E5%8C%85%E8%A6%81%E8%B5%B0%E4%BB%A3%E7%90%86"><span class="toc-number">3.3.</span> <span class="toc-text">坑 3：下载官方静态包要走代理</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E7%AC%AC%E4%B8%80%E6%AC%A1%E5%AE%89%E8%A3%85%EF%BC%9A%E8%A3%85%E5%BE%97%E4%B8%8A%EF%BC%8C%E4%BD%86-ts-up-%E6%89%BE%E4%B8%8D%E5%88%B0-socket"><span class="toc-number">4.</span> <span class="toc-text">三、第一次安装：装得上，但 ts up 找不到 socket</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E6%8A%8A%E5%91%BD%E4%BB%A4%E6%94%B6%E5%8F%A3%E6%88%90-tailscale%EF%BC%9A%E8%87%AA%E5%8A%A8%E8%BD%AF%E9%93%BE-%E5%8C%85%E8%A3%85%E8%84%9A%E6%9C%AC"><span class="toc-number">5.</span> <span class="toc-text">四、把命令收口成 tailscale：自动软链 + 包装脚本</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8C%85%E8%A3%85%E8%84%9A%E6%9C%AC-vendor-tailscale-bin-tailscale"><span class="toc-number">5.1.</span> <span class="toc-text">包装脚本 vendor&#x2F;tailscale&#x2F;bin&#x2F;tailscale</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%89%E8%A3%85-%E5%8D%87%E7%BA%A7-%E5%8D%B8%E8%BD%BD%E7%9A%84%E8%BD%AF%E9%93%BE%E5%A4%84%E7%90%86"><span class="toc-number">5.2.</span> <span class="toc-text">安装 &#x2F; 升级 &#x2F; 卸载的软链处理</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%89%88%E6%9C%AC%E6%BC%94%E8%BF%9B"><span class="toc-number">5.3.</span> <span class="toc-text">版本演进</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81v1-106-6-3%EF%BC%9A%E4%B8%80%E4%B8%AA%E5%8C%85%E5%90%8C%E6%97%B6%E8%A6%86%E7%9B%96-ARM-%E5%92%8C-x86"><span class="toc-number">6.</span> <span class="toc-text">五、v1.106.6-3：一个包同时覆盖 ARM 和 x86</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81x86-%E8%BF%81%E7%A7%BB%EF%BC%9A%E4%BB%8E%E5%91%BD%E4%BB%A4%E8%A1%8C%E7%89%88-Tailscale-%E6%8D%A2%E5%88%B0-fpk%EF%BC%8C%E4%B8%8D%E9%87%8D%E6%96%B0%E7%99%BB%E5%BD%95"><span class="toc-number">7.</span> <span class="toc-text">六、x86 迁移：从命令行版 Tailscale 换到 fpk，不重新登录</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC-1-%E6%AD%A5%EF%BC%9A%E5%A4%87%E4%BB%BD%E7%8A%B6%E6%80%81%E6%96%87%E4%BB%B6"><span class="toc-number">7.1.</span> <span class="toc-text">第 1 步：备份状态文件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC-2-%E6%AD%A5%EF%BC%9A%E5%81%9C%E6%AD%A2%E5%B9%B6%E5%8D%B8%E8%BD%BD%E5%91%BD%E4%BB%A4%E8%A1%8C%E7%89%88"><span class="toc-number">7.2.</span> <span class="toc-text">第 2 步：停止并卸载命令行版</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AC%AC-3-%E6%AD%A5%EF%BC%9A%E5%AE%89%E8%A3%85-fpk-%E5%B9%B6%E9%AA%8C%E8%AF%81"><span class="toc-number">7.3.</span> <span class="toc-text">第 3 步：安装 fpk 并验证</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%83%E3%80%81%E8%B8%A9%E5%9D%91%E6%B8%85%E5%8D%95"><span class="toc-number">8.</span> <span class="toc-text">七、踩坑清单</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AB%E3%80%81%E8%A6%81%E7%82%B9%E5%9B%9E%E9%A1%BE"><span class="toc-number">9.</span> <span class="toc-text">八、要点回顾</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/71af1813/" title="把密钥从代码里请出去：一次阿里云 AK 轮换与 OSS 动态签名改造"><img src="/posts/71af1813/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="把密钥从代码里请出去：一次阿里云 AK 轮换与 OSS 动态签名改造"/></a><div class="content"><a class="title" href="/posts/71af1813/" title="把密钥从代码里请出去：一次阿里云 AK 轮换与 OSS 动态签名改造">把密钥从代码里请出去：一次阿里云 AK 轮换与 OSS 动态签名改造</a><time datetime="2026-12-23T11:40:00.000Z" title="发表于 2026-12-23 19:40:00">2026-12-23</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/6b6590c1/" title="把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包"><img src="/posts/6b6590c1/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包"/></a><div class="content"><a class="title" href="/posts/6b6590c1/" title="把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包">把 Tailscale 打包成飞牛 fnOS 原生 fpk：从 ARM 到 x86/ARM 通用包</a><time datetime="2026-12-23T11:20:00.000Z" title="发表于 2026-12-23 19:20:00">2026-12-23</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/e9825456/" title="ARM 飞牛上用 Docker 部署 NPS 客户端 npc"><img src="/posts/e9825456/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="ARM 飞牛上用 Docker 部署 NPS 客户端 npc"/></a><div class="content"><a class="title" href="/posts/e9825456/" title="ARM 飞牛上用 Docker 部署 NPS 客户端 npc">ARM 飞牛上用 Docker 部署 NPS 客户端 npc</a><time datetime="2026-12-23T11:00:00.000Z" title="发表于 2026-12-23 19:00:00">2026-12-23</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/507eca1c/" title="飞牛 Fluxor 测速全红排障实录：mihomo 缺了 CAP_NET_ADMIN"><img src="/posts/507eca1c/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="飞牛 Fluxor 测速全红排障实录：mihomo 缺了 CAP_NET_ADMIN"/></a><div class="content"><a class="title" href="/posts/507eca1c/" title="飞牛 Fluxor 测速全红排障实录：mihomo 缺了 CAP_NET_ADMIN">飞牛 Fluxor 测速全红排障实录：mihomo 缺了 CAP_NET_ADMIN</a><time datetime="2026-12-22T18:30:00.000Z" title="发表于 2026-12-23 02:30:00">2026-12-23</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"><img src="/posts/b2fccd53/cover.svg" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署"/></a><div class="content"><a class="title" href="/posts/b2fccd53/" title="嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署">嘉立创金豆自动签到：Selenium、CDP 同步与青龙双通道部署</a><time datetime="2026-12-22T10:44:00.000Z" title="发表于 2026-12-22 18:44:00">2026-12-22</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By 十早九木</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.0</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.0"></script><script src="/js/main.js?v=5.7.0"></script><script src="https://cdn.jsdelivr.net/npm/@fancyapps/ui@6.1.14/dist/fancybox/fancybox.umd.min.js"></script><script src="https://cdn.jsdelivr.net/npm/instant.page@5.2.0/instantpage.min.js" type="module"></script><script src="https://cdn.jsdelivr.net/npm/node-snackbar@0.1.16/dist/snackbar.min.js"></script><div class="js-pjax"><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.innerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+
+    setTimeout(() => URL.revokeObjectURL(url), 5000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    // Clean up previous event listeners and pending frames
+    if (wrap.__mermaidAbortController) {
+      wrap.__mermaidAbortController.abort()
+      if (wrap.__mermaidRafId) cancelAnimationFrame(wrap.__mermaidRafId)
+    }
+    const ac = new AbortController()
+    wrap.__mermaidAbortController = ac
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+    // Disable default gestures to prevent scroll chaining and pinch-zoom penetration in Chrome
+    svg.style.touchAction = 'none'
+
+    // Cache BoundingClientRect, throttled on scroll to reduce reflow
+    let cachedRect = svg.getBoundingClientRect()
+    let rectDirty = false
+    const markRectDirty = () => { rectDirty = true }
+    window.addEventListener('resize', markRectDirty, { signal: ac.signal })
+    window.addEventListener('scroll', markRectDirty, { signal: ac.signal, capture: true })
+    const getRect = () => {
+      if (rectDirty) {
+        cachedRect = svg.getBoundingClientRect()
+        rectDirty = false
+      }
+      return cachedRect
+    }
+
+    // Precompute clamp bounds from initial viewBox
+    const minW = initVb[2] * 0.1
+    const maxW = initVb[2] * 10
+    const minH = initVb[3] * 0.1
+    const maxH = initVb[3] * 10
+    const clampVb = vb => {
+      const out = vb.slice()
+      out[2] = clamp(out[2], minW, maxW)
+      out[3] = clamp(out[3], minH, maxH)
+      return out
+    }
+
+    // Throttle DOM updates using requestAnimationFrame
+    let pendingVb = null
+    let rafId = null
+    const applyVb = () => {
+      if (pendingVb) {
+        wrap.__mermaidCurViewBox = pendingVb
+        setSvgViewBox(svg, pendingVb)
+        pendingVb = null
+      }
+      rafId = null
+      wrap.__mermaidRafId = null
+    }
+    const setCurVb = vb => {
+      pendingVb = clampVb(vb)
+      if (!rafId) {
+        rafId = requestAnimationFrame(applyVb)
+        wrap.__mermaidRafId = rafId
+      }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      lastPointerX: 0,
+      lastPointerY: 0
+    }
+
+    const onPointerDown = e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      const curVb = wrap.__mermaidCurViewBox
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (state.pointers.size === 1) {
+        state.startVb = curVb.slice()
+        state.lastPointerX = e.clientX
+        state.lastPointerY = e.clientY
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = curVb.slice()
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = state.pointers.values().next().value
+        const dxClient = p.x - state.lastPointerX
+        const dyClient = p.y - state.lastPointerY
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+        const dx = dxClient * (curVb[2] / rect.width)
+        const dy = dyClient * (curVb[3] / rect.height)
+        setCurVb([curVb[0] - dx, curVb[1] - dy, curVb[2], curVb[3]])
+        return
+      }
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const px = curVb[0] + (cx - rect.left) * (curVb[2] / rect.width)
+        const py = curVb[1] + (cy - rect.top) * (curVb[3] / rect.height)
+        setCurVb(zoomAtPoint(state.startVb, factor, px, py))
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      // Release PointerCapture to avoid event capture anomalies
+      if (svg.hasPointerCapture && svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId)
+      }
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+      } else if (state.pointers.size === 1) {
+        const p = state.pointers.values().next().value
+        state.lastPointerX = p.x
+        state.lastPointerY = p.y
+      }
+    }
+
+    const onWheel = e => {
+      // Prevent event bubbling from triggering external scroll
+      e.preventDefault()
+      e.stopPropagation()
+      // Normalize deltaY across deltaMode (Chrome uses pixels, Safari uses lines)
+      let delta = e.deltaY
+      if (e.deltaMode === 1) delta *= 16
+      else if (e.deltaMode === 2) delta *= 400
+
+      // Continuous zoom factor: smoother than fixed 1.1/0.9 steps
+      const zoomFactor = Math.pow(1.001, delta)
+
+      const curVb = wrap.__mermaidCurViewBox
+      const rect = getRect()
+      const px = curVb[0] + (e.clientX - rect.left) * (curVb[2] / rect.width)
+      const py = curVb[1] + (e.clientY - rect.top) * (curVb[3] / rect.height)
+      setCurVb(zoomAtPoint(curVb, zoomFactor, px, py))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (init) setCurVb(init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown, { signal: ac.signal })
+    svg.addEventListener('pointermove', onPointerMove, { signal: ac.signal })
+    svg.addEventListener('pointerup', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('pointercancel', onPointerUpOrCancel, { signal: ac.signal })
+    svg.addEventListener('wheel', onWheel, { passive: false, signal: ac.signal })
+    svg.addEventListener('dblclick', onDblClick, { signal: ac.signal })
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+      // Clean up event listeners before removing old SVG
+      if (item.__mermaidAbortController) {
+        item.__mermaidAbortController.abort()
+      }
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      let config = {}
+      try {
+        config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      } catch (e) {
+        console.warn('[mermaid] failed to parse dataset.config:', e)
+      }
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (true) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (true) attachMermaidViewerButton(item)
+      }
+
+      const handleError = err => {
+        console.error(`[mermaid] render failed for block #${index}:`, err)
+        const errorEl = document.createElement('div')
+        errorEl.className = 'mermaid-error'
+        errorEl.textContent = `Mermaid render error: ${err.message || err}`
+        mermaidSrc.insertAdjacentElement('afterend', errorEl)
+      }
+
+      try {
+        const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+        // mermaid v9 and v10 compatibility
+        if (typeof renderFn === 'string') {
+          renderMermaid(renderFn)
+        } else {
+          renderFn.then(({ svg }) => renderMermaid(svg)).catch(handleError)
+        }
+      } catch (err) {
+        handleError(err)
+      }
+    })
+  }
+
+  const codeToMermaid = $article => {
+    const codeMermaidEle = $article.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    const $article = document.getElementById('article-container')
+    if (!$article) return
+
+    if (true) codeToMermaid($article)
+    const $mermaid = $article.querySelectorAll('.mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.16.0/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script></div><script src="/js/dynamic-post-link.js"></script><script src="/js/umami-stats.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章…" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.0"></script></div></div></body></html>
