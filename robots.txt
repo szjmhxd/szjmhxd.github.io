@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://szjmhxd.github.io/sitemap.xml
